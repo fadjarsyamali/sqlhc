@@ -11,6 +11,8 @@ Web UI + Node.js backend. All screens and reports are in English.
 
 The start page has **View previous results**: a list of every saved SQL Server Instance result (newest first, searchable by server name or IP), read from `data/plans/<address>_<time>/health.json`. Click a node to open the same score cards (Critical / Needs attention / OK, score legend, execution plan downloads) read-only, without connecting. Nodes of one run are grouped (runs saved before v1.12 show one row per node). Delete a folder in `data/plans` to remove a result. Export report (Word) is now a normal button, not highlighted.
 
+Latest backups is never critical: backups are the task of the application operations team, so a missing or old backup is NOT OK with severity Medium (score cap 89, due date 3 months).
+
 ## Flow
 1. **START HEALTH CHECK** -> server popup (IP + label) -> **SQL-only** login using the credentials in `config/credentials.json` (progress bar).
 2. **Menu** after a successful SQL login:
@@ -150,7 +152,7 @@ Before the credentials are tried, the tool probes TCP **135** (RPC), **445** (SM
 - **Index**: **missing indexes** (with a suggested CREATE INDEX), **index fragmentation** (REORGANIZE or REBUILD advice), **index usage** (seeks, scans, lookups, updates, size) with **drop candidates highlighted**.
 - **Health score**: every run shows an overall score (0-100) and one score card per group (formula in `lib\score.js`):
   - Every rated check (OK, warning, critical; info and not-checked items are left out) has the same weight and is worth at most 100 points. A check without a per-database breakdown earns OK = 100, warning = 50, critical = 0.
-  - **Per-database checks count in proportion**: Latest backups, Latest DBCC CHECKDB, Database status and properties (online, auto close/shrink, page verify, log reuse wait), Database files and auto growth (a database passes when none of its files is flagged), Transaction log VLF count and Query Store status. Points = 100 x OK/total + (points of the check status) x failing/total. Example: 10 of 10 databases without a backup (critical) = 0 points; 5 fixed = 50 points; all fixed = 100.
+  - **Per-database checks count in proportion**: Latest backups, Latest DBCC CHECKDB, Database status and properties (online, auto close/shrink, page verify, log reuse wait), Database files and auto growth (a database passes when none of its files is flagged), Transaction log VLF count and Query Store status. Points = 100 x OK/total + (points of the check status) x failing/total. Example: 10 of 10 databases without a recent CHECKDB (critical) = 0 points; 5 fixed = 50 points; all fixed = 100.
   - Score = average of the points, then capped: a critical check caps it at 69 (per-database check: 45 + 24 x OK/total, so 45 to 69), a warning at 89 (per-database check: 70 + 19 x OK/total). The lowest cap of all failing checks applies.
   - Example, 19 rated checks, 15 databases, backups and CHECKDB critical: 10 failing = 53, 5 failing = 61, 1 failing = 67, all fixed = 100 (the old formula gave 69 until everything was fixed).
   - **Score detail** (collapsed, in the web page, the Word report and the Confluence Executive Summary) lists per check the status, databases OK / total, points earned / 100 and its cap, and says which check caps the score.

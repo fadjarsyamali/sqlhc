@@ -816,7 +816,7 @@
         tbl(['Status', 'Points', 'Counted in the score'], [
           [pill('ok', 'OK'), '100', 'Yes'], [pill('warn', 'NOT OK'), '50', 'Yes'], [pill('crit', 'CRITICAL'), '0', 'Yes'],
           [pill('info', 'INFO'), '-', 'No'], [pill('na', 'NOT CHECKED'), '-', 'No']]),
-        el('p', { textContent: 'Checks that judge each database (backup, CHECKDB, database properties, auto growth, VLF, Query Store) count in proportion: databases that pass earn 100, failing ones the points of the check status. Example: 10 of 10 databases without a backup (critical) = 0 points; 5 of them fixed = 50 points.' })),
+        el('p', { textContent: 'Checks that judge each database (backup, CHECKDB, database properties, auto growth, VLF, Query Store) count in proportion: databases that pass earn 100, failing ones the points of the check status. Example: 10 of 10 databases without a recent CHECKDB (critical) = 0 points; 5 of them fixed = 50 points.' })),
       step(2, 'Average', el('p', { textContent: 'Average of the points of all rated checks. There is no weight per category: a category with more checks (Performance has the most) counts more.' })),
       step(3, 'Cap (the lowest cap of all failing checks applies)',
         tbl(['Worst finding', 'Score at most', 'Per-database check'], [
