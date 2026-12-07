@@ -814,14 +814,14 @@
       el('p', { className: 'lg-lead', textContent: 'Every rated check has the same weight. The score is the average of the points of all rated checks, then held down by a cap when something is not OK, so one serious finding cannot hide behind many good checks.' }),
       step(1, 'Points per check (max 100)',
         tbl(['Status', 'Points', 'Counted in the score'], [
-          [pill('ok', 'OK'), '100', 'Yes'], [pill('warn', 'NOT OK'), '50', 'Yes'], [pill('crit', 'CRITICAL'), '0', 'Yes'],
+          [pill('ok', 'OK'), '100', 'Yes'], [pill('warn', 'NOT OK'), '75', 'Yes'], [pill('crit', 'CRITICAL'), '25', 'Yes'],
           [pill('info', 'INFO'), '-', 'No'], [pill('na', 'NOT CHECKED'), '-', 'No']]),
-        el('p', { textContent: 'Checks that judge each database (backup, CHECKDB, database properties, auto growth, VLF, Query Store) count in proportion: databases that pass earn 100, failing ones the points of the check status. Example: 10 of 10 databases without a recent CHECKDB (critical) = 0 points; 5 of them fixed = 50 points.' })),
+        el('p', { textContent: 'Checks that judge each database (backup, CHECKDB, database properties, auto growth, VLF, Query Store) count in proportion: databases that pass earn 100, failing ones the points of the check status. Example: a NOT OK check where 5 of 10 databases fail = 100 × 5/10 + 75 × 5/10 = 87.5 points.' })),
       step(2, 'Average', el('p', { textContent: 'Average of the points of all rated checks. There is no weight per category: a category with more checks (Performance has the most) counts more.' })),
       step(3, 'Cap (the lowest cap of all failing checks applies)',
         tbl(['Worst finding', 'Score at most', 'Per-database check'], [
-          [pill('crit', 'CRITICAL'), '69', '45 to 69, by the share of databases fixed'],
-          [pill('warn', 'NOT OK'), '89', '70 to 89, by the share of databases fixed'],
+          [pill('crit', 'CRITICAL'), '79', '60 to 79, by the share of databases fixed'],
+          [pill('warn', 'NOT OK'), '94', '85 to 94, by the share of databases fixed'],
           [pill('ok', 'All OK'), '100', '-']])),
       step(4, 'Rating', el('div', { className: 'lg-scale' },
         ...[['crit', '0 to 49', 'Poor'], ['warn', '50 to 74', 'Fair'], ['ok', '75 to 89', 'Good'], ['ok', '90 to 100', 'Excellent']]
