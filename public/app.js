@@ -657,10 +657,13 @@
     return el('td', { textContent: x, className: String(x).length > 60 ? 'wrap' : '' });
   }
   async function downloadPlan(name, btn) {
-    if (!S.token) return;
+    const hid = HIST.id && $('#hist-dlg') && $('#hist-dlg').open ? HIST.id : null;
+    if (!S.token && !hid) return;
     setBusy(btn, true);
     try {
-      const res = await fetch(`/api/sql/plan/${encodeURIComponent(name)}?node=${encodeURIComponent(S.sqlNode || 'n0')}`, { cache: 'no-store', headers: { 'x-session': S.token } });
+      const res = hid
+        ? await fetch(`/api/history/${encodeURIComponent(hid)}/plan/${encodeURIComponent(name)}`, { cache: 'no-store' })
+        : await fetch(`/api/sql/plan/${encodeURIComponent(name)}?node=${encodeURIComponent(S.sqlNode || 'n0')}`, { cache: 'no-store', headers: { 'x-session': S.token } });
       if (!res.ok) { let m = `HTTP ${res.status}`; try { const d = await res.json(); if (d && d.error && d.error.message) m = d.error.message; } catch { /* not JSON */ } throw new Error(m); }
       const url = URL.createObjectURL(await res.blob()), a = el('a', { href: url, download: name });
       document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
@@ -700,6 +703,84 @@
     cards.push(status('crit', 'Critical', by.crit), status('warn', 'Needs attention', by.warn), status('ok', 'OK', by.ok, by.other));
     return el('div', { className: 'sqlr-score' }, el('div', { className: 'score-cards' }, ...cards));
   }
+  // ----- previous results (data/plans/*/health.json), without connecting or running a check -----
+  const HIST = { id: null, runs: [] };
+  const lvlKey = (k) => (k === 'crit' || k === 'warn' || k === 'ok' ? k : 'na');
+  function histDialog() {
+    let dlg = $('#hist-dlg');
+    if (dlg) return dlg;
+    dlg = el('dialog', { id: 'hist-dlg', className: 'chk-dlg hist-dlg' });
+    dlg.setAttribute('aria-labelledby', 'hist-dlg-title');
+    const close = el('button', { type: 'button', className: 'btn-sec', textContent: 'Close' });
+    close.addEventListener('click', () => dlg.close());
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+    dlg.addEventListener('close', () => { HIST.id = null; });
+    dlg.append(el('div', { className: 'chk-dlg-head' }, el('h3', { id: 'hist-dlg-title', textContent: 'Previous results' }), close), el('div', { className: 'chk-dlg-body' }));
+    document.body.append(dlg);
+    return dlg;
+  }
+  async function openHistory() {
+    const dlg = histDialog();
+    dlg.dataset.level = 'na';
+    const body = dlg.querySelector('.chk-dlg-body');
+    dlg.querySelector('#hist-dlg-title').textContent = 'Previous results';
+    body.replaceChildren(el('p', { className: 'lg-lead', textContent: 'Loading…' }));
+    if (!dlg.open) dlg.showModal();
+    HIST.id = null;
+    try { HIST.runs = (await api('/api/history')).runs || []; } catch (err) { body.replaceChildren(el('p', { className: 'status error', textContent: err.message })); return; }
+    histList('');
+  }
+  function histList(q) {
+    const dlg = histDialog(), body = dlg.querySelector('.chk-dlg-body');
+    dlg.dataset.level = 'na'; HIST.id = null;
+    dlg.querySelector('#hist-dlg-title').textContent = 'Previous results';
+    const search = el('input', { type: 'search', className: 'hist-search', placeholder: 'Search server name or IP', value: q });
+    search.setAttribute('aria-label', 'Search server name or IP');
+    const holder = el('div');
+    const draw = () => {
+      const t = search.value.trim().toLowerCase();
+      const runs = HIST.runs.filter((r) => !t || [r.label, ...r.nodes.flatMap((n) => [n.address, n.name, n.role])].join(' ').toLowerCase().includes(t));
+      if (!runs.length) { holder.replaceChildren(el('p', { className: 'lg-lead', textContent: HIST.runs.length ? 'No result matches the search.' : 'No saved results yet. Results are saved after every SQL Server Instance check.' })); return; }
+      holder.replaceChildren(el('div', { className: 'tbl-wrap' }, el('table', { className: 'hist-tbl' },
+        el('thead', {}, el('tr', {}, ...['Checked on', 'Server', 'Nodes (click to open)'].map((x) => el('th', { textContent: x })))),
+        el('tbody', {}, ...runs.map((r) => el('tr', {},
+          el('td', { className: 'nowrap', textContent: fmt(Date.parse(r.generatedAt)) }),
+          el('td', {}, el('b', { textContent: r.label || r.nodes[0].name || r.nodes[0].address })),
+          el('td', {}, el('div', { className: 'hist-nodes' }, ...r.nodes.map((n) => {
+            const b = el('button', { type: 'button', className: 'hist-node' },
+              el('span', { className: `pill ${lvlKey(n.level)}`, textContent: n.score == null ? '–' : String(n.score) }),
+              el('span', {}, el('b', { textContent: n.name || n.address }), el('small', { textContent: [n.name && n.name !== n.address ? n.address : '', n.role, `${n.counts.crit} critical · ${n.counts.warn} attention`].filter(Boolean).join(' · ') })));
+            b.addEventListener('click', () => histShow(r, n.id, search.value));
+            return b;
+          })))))))));
+    };
+    search.addEventListener('input', draw);
+    body.replaceChildren(search, holder);
+    draw();
+    body.scrollTop = 0;
+    search.focus();
+  }
+  async function histShow(run, id, q) {
+    const dlg = histDialog(), body = dlg.querySelector('.chk-dlg-body');
+    const n = run.nodes.find((x) => x.id === id) || run.nodes[0];
+    body.replaceChildren(el('p', { className: 'lg-lead', textContent: 'Loading…' }));
+    let h;
+    try { h = (await api(`/api/history/${encodeURIComponent(n.id)}`)).health; } catch (err) { body.replaceChildren(el('p', { className: 'status error', textContent: err.message })); return; }
+    HIST.id = n.id;
+    dlg.dataset.level = lvlKey(n.level);
+    dlg.querySelector('#hist-dlg-title').textContent = `${run.label || n.name || n.address} · ${n.address}`;
+    const back = el('button', { type: 'button', className: 'btn-sec', textContent: '← All results' });
+    back.addEventListener('click', () => histList(q));
+    const tabs = run.nodes.length > 1 ? el('div', { className: 'node-tabs hist-tabs' }, ...run.nodes.map((x) => {
+      const t = el('button', { type: 'button', className: 'hist-tab' + (x.id === n.id ? ' on' : '') }, document.createTextNode(x.name || x.address), el('small', { textContent: ` ${x.role || ''}` }));
+      t.addEventListener('click', () => { if (x.id !== n.id) histShow(run, x.id, q); });
+      return t;
+    })) : null;
+    body.replaceChildren(el('div', { className: 'hist-top' }, back, el('span', { className: 'lg-lead', textContent: `${h.serverName || n.name || ''} · checked ${fmt(Date.parse(h.generatedAt))} · read-only view of the saved result` })),
+      ...(tabs ? [tabs] : []), scoreCards(h));
+    body.scrollTop = 0;
+  }
+  on('hist-btn', 'click', openHistory);
   // Floating window: legend of the score weights (lib/score.js) and the points of this run.
   function openScoreLegend(sc) {
     let dlg = $('#score-dlg');

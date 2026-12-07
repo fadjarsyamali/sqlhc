@@ -683,6 +683,19 @@
       .lg-band { display: grid; gap: .1rem; padding: .55rem .7rem; border-radius: .6rem; border-top: 4px solid var(--muted); background: var(--surface-2); }
       .lg-band.ok { border-top-color: var(--accent); } .lg-band.warn { border-top-color: var(--warn); } .lg-band.crit { border-top-color: var(--danger); }
       .lg-band small { color: var(--muted); }
+      .btn-history { inline-size: 100%; margin-block: 0 1rem; }
+      .hist-dlg { width: min(76rem, 100% - 2rem); }
+      .hist-search { inline-size: 100%; padding: .6rem .8rem; border: 1px solid var(--border); border-radius: .6rem; background: var(--surface); color: var(--text); font: inherit; }
+      .hist-tbl td { vertical-align: top; } .hist-tbl .nowrap { white-space: nowrap; }
+      .hist-nodes { display: flex; flex-wrap: wrap; gap: .4rem; }
+      .hist-node { display: flex; align-items: center; gap: .55rem; padding: .4rem .7rem; border: 1px solid var(--border); border-radius: .6rem; background: var(--surface); color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+      .hist-node:hover { border-color: var(--accent); }
+      .hist-node > span:last-child { display: grid; } .hist-node small { color: var(--muted); font-size: .75rem; }
+      .hist-top { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; }
+      .hist-tabs { display: flex; flex-wrap: wrap; gap: .4rem; }
+      .hist-tab { padding: .45rem .9rem; border: 1px solid var(--border); border-radius: 99px; background: var(--surface); color: var(--text); font: inherit; font-size: .88rem; cursor: pointer; }
+      .hist-tab.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+      .hist-tab small { opacity: .75; font-size: .72rem; }
       .lg-calc { padding: .6rem .8rem; border-radius: .6rem; background: var(--surface-2); }
       #exp-dlg { inline-size: min(32rem, 100% - 2rem); }
       #exp-dlg form { display: grid; gap: 1rem; }
@@ -1165,6 +1178,7 @@
             START HEALTH CHECK
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
           </button>
+          <button class="btn-sec btn-history" type="button" id="hist-btn">View previous results</button>
 
           <div class="conn-progress" id="conn-progress" aria-live="polite" hidden>
             <div class="progress-top">
@@ -1279,7 +1293,7 @@
             <button type="button" class="btn-sec" id="sql-run" hidden>Run again</button>
             <button type="button" class="btn-sec" id="sql-confluence" hidden>Publish to Confluence</button>
             <button type="button" class="btn-sec" id="sql-dashboards" hidden>Update dashboards</button>
-            <button type="button" class="btn" id="sql-export" hidden>Export report (Word)</button>
+            <button type="button" class="btn-sec" id="sql-export" hidden>Export report (Word)</button>
           </div>
         </div>
         <p class="status" id="sql-status" role="status" aria-live="polite" hidden></p>
@@ -1384,7 +1398,7 @@
             <button type="button" class="btn-sec" id="btn-menu">Menu</button>
             <button type="button" class="btn-sec" id="btn-refresh">Refresh</button>
             <button type="button" class="btn-sec" id="btn-confluence" hidden>Publish to Confluence</button>
-            <button type="button" class="btn" id="btn-export" hidden>Export report (Word)</button>
+            <button type="button" class="btn-sec" id="btn-export" hidden>Export report (Word)</button>
             <button type="button" class="btn-sec danger" id="btn-stop" hidden>Stop Perfmon</button>
             <button type="button" class="btn-sec" id="btn-new" hidden>Start New Collection</button>
             <button type="button" class="btn-sec danger" id="btn-delete" hidden>Delete Collector</button>
@@ -1628,6 +1642,6 @@
   </dialog>
 
   <script src="/vendor/chart.umd.js"></script>
-  <script src="/app.js?v=1.11.1"></script>
+  <script src="/app.js?v=1.12.0"></script>
 </body>
 </html>

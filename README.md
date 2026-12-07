@@ -7,6 +7,10 @@ Web UI + Node.js backend. All screens and reports are in English.
 - `npm run start:lan`: also reachable from the network, http://<this-machine-IP>:3000 (sets `HOST=0.0.0.0`). Windows Firewall must allow inbound TCP 3000. The app has no login of its own and uses the saved credentials, so anyone who can reach the port can run checks with them.
 - Run as a Windows service (Prod, visible in services.msc as `sqlhc`): in PowerShell as Administrator, from C:\sqlhc: `powershell -ExecutionPolicy Bypass -File .\service.ps1 -Install`. It uses NSSM from `C:\nssm\win64\nssm.exe` (other path: `-Nssm <path>`), startup Automatic, account LocalSystem, `HOST=0.0.0.0`, restarts node if it stops, and opens inbound TCP 3000 in Windows Firewall. Other switches: `-Status`, `-Restart` (after extracting a new deploy zip), `-Stop`, `-Start`, `-Uninstall`. Log: `logs\sqlhc.log` (rotated at 10 MB). Nothing to download, so it works without internet.
 
+## Previous results without a new check (v1.12)
+
+The start page has **View previous results**: a list of every saved SQL Server Instance result (newest first, searchable by server name or IP), read from `data/plans/<address>_<time>/health.json`. Click a node to open the same score cards (Critical / Needs attention / OK, score legend, execution plan downloads) read-only, without connecting. Nodes of one run are grouped (runs saved before v1.12 show one row per node). Delete a folder in `data/plans` to remove a result. Export report (Word) is now a normal button, not highlighted.
+
 ## Flow
 1. **START HEALTH CHECK** -> server popup (IP + label) -> **SQL-only** login using the credentials in `config/credentials.json` (progress bar).
 2. **Menu** after a successful SQL login:

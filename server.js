@@ -50,6 +50,7 @@ const team = require('./lib/team');
 const servers = require('./lib/servers');
 const creds = require('./lib/creds');
 const sqlHealth = require('./lib/sqlhealth');
+const history = require('./lib/history');
 const whoIsActive = require('./lib/whoisactive');
 
 if (process.platform !== 'win32') {
@@ -1401,7 +1402,8 @@ function savePlans(sess, r) {
       h.planDir = dir;
       for (const c of h.checks) if (c.id.startsWith('topq_') || c.id.startsWith('qs_')) c.basis += ` Plans were also saved in ${dir}.`;
     }
-    fs.writeFileSync(path.join(dir, 'health.json'), JSON.stringify(h, (k, v) => (k === 'scriptSecret' ? undefined : v), 2), 'utf8'); // result survives a closed browser page
+    const meta = { runId: sess.sqlRun ? sess.sqlRun.id : null, label: sess.label || '', name: r.name || '', role: r.role || '', address: r.address };
+    fs.writeFileSync(path.join(dir, 'health.json'), JSON.stringify({ ...h, meta }, (k, v) => (k === 'scriptSecret' ? undefined : v), 2), 'utf8'); // result survives a closed browser page; listed by /api/history
   } catch (e) {
     log(`sql health ${r.address}: could not save plan files: ${e.message}`);
   }
@@ -1420,6 +1422,30 @@ app.get('/api/sql/plan/:name', wrap(async (req, res) => {
 }));
 
 
+
+// Earlier results (data/plans/*/health.json), viewable without connecting or running a new check.
+app.get('/api/history', wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  let known = [];
+  try { known = servers.list(); } catch { /* no server list */ }
+  const labelOf = (addr) => { const a = String(addr || '').toLowerCase(); const hit = known.find((x) => String(x.address).toLowerCase().split(/[,\\]/)[0] === a); return hit ? hit.label : ''; };
+  const runs = history.list().map((r) => (r.label ? r : { ...r, label: r.nodes.map((n) => labelOf(n.address)).find(Boolean) || '' }));
+  res.json({ runs });
+}));
+
+app.get('/api/history/:id', wrap(async (req, res) => {
+  const h = history.get(req.params.id);
+  if (!h) throw new ApiError(404, 'NOT_FOUND', 'That result was not found (it may have been deleted).');
+  res.set('Cache-Control', 'no-store');
+  res.json({ health: h });
+}));
+
+app.get('/api/history/:id/plan/:name', wrap(async (req, res) => {
+  const file = history.planFile(req.params.id, req.params.name);
+  if (!file) throw new ApiError(404, 'NOT_FOUND', 'Execution plan not found.');
+  res.set({ 'Content-Type': 'application/xml; charset=utf-8', 'Content-Disposition': `attachment; filename="${path.basename(file)}"` });
+  res.send(fs.readFileSync(file, 'utf8'));
+}));
 
 app.post('/api/sql/report/docx', wrap(async (req, res) => {
   const sess = session(req);
