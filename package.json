@@ -1,0 +1,18 @@
+{
+  "name": "sql-health-check",
+  "version": "1.0.0",
+  "description": "SQL Server Health Check with Windows Performance Monitor (logman) collection and live charts",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "chart.js": "^4.4.0",
+    "docx": "^9.16.1",
+    "express": "^4.19.0",
+    "mssql": "^10.0.0"
+  }
+}

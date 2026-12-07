@@ -1,0 +1,25 @@
+# Rahasia / konfigurasi lokal (salin dari *.example.json di tiap mesin)
+config/credentials.json
+config/confluence.json
+.env
+.env.*
+
+# Data runtime (berisi IP server & execution plan, beda di tiap mesin)
+data/servers.json
+data/plans/
+
+# Dependency (install ulang dengan: npm install)
+node_modules/
+
+# Arsip, backup, log
+*.zip
+_backup/
+*.log
+logs/
+
+# File sistem / editor
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/

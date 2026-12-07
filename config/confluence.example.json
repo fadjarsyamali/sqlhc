@@ -1,0 +1,27 @@
+{
+  "targets": [
+    {
+      "name": "BRI",
+      "type": "datacenter",
+      "baseUrl": "https://confluence.company.co.id",
+      "spaceKey": "DBA",
+      "parentId": "",
+      "pat": "PASTE_PERSONAL_ACCESS_TOKEN_HERE",
+      "username": "",
+      "password": "",
+      "caFile": ""
+    },
+    {
+      "name": "Pribadi",
+      "type": "cloud",
+      "baseUrl": "https://your-site.atlassian.net/wiki",
+      "spaceKey": "DBA",
+      "parentId": "98497",
+      "parentMode": "parentId",
+      "email": "you@example.com",
+      "apiToken": "PASTE_ATLASSIAN_API_TOKEN_HERE"
+    }
+  ],
+  "reviewer": "Boby Anggoro Putro",
+  "acknowledger": ""
+}

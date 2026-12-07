@@ -1,0 +1,2 @@
+Simpan logo BRI di folder ini dengan nama bri-logo.png (atau bri-logo.jpg).
+Logo dipakai di header laporan Word. Tanpa file ini, header memakai teks "BANK RAKYAT INDONESIA".
