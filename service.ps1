@@ -83,8 +83,16 @@ switch ($PSCmdlet.ParameterSetName) {
             Write-Host 'Scheduled task sqlhc lama dihapus.'
         }
 
+        if (Get-Service -Name $Name -ErrorAction SilentlyContinue) { Stop-Service -Name $Name -Force -ErrorAction SilentlyContinue }
+        # node lain (npm run start:lan, sisa scheduled task) yang masih memegang port akan membuat service gagal start.
+        Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | ForEach-Object {
+            $p = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue
+            if ($p -and $p.ProcessName -eq 'node') { Stop-Process -Id $p.Id -Force; Write-Host "node lama (PID $($p.Id)) di port $Port dihentikan." }
+            elseif ($p) { Write-Host "Port $Port dipakai $($p.ProcessName) (PID $($p.Id)); hentikan dulu." -ForegroundColor Red; exit 1 }
+        }
+        Start-Sleep -Seconds 1
+
         if (Get-Service -Name $Name -ErrorAction SilentlyContinue) {
-            Stop-Service -Name $Name -Force -ErrorAction SilentlyContinue
             Invoke-Nssm set $Name Application $node
             Invoke-Nssm set $Name AppParameters server.js
         } else {
