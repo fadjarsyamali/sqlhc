@@ -671,6 +671,19 @@
       .chk-dlg-body { overflow: auto; padding: 1rem 1.4rem 1.4rem; display: grid; gap: .6rem; }
       .chk-dlg-sub { margin: .8rem 0 0; font-size: .95rem; color: var(--muted); }
       .chk-grp { color: var(--muted); font-size: .75rem; margin-inline-start: .4rem; }
+      .score-how { justify-self: start; padding: 0; margin-block-start: .2rem; border: 0; background: none; color: var(--accent); font: inherit; font-size: .82rem; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+      .score-how:hover { color: var(--text); }
+      .score-dlg { width: min(52rem, 100% - 2rem); }
+      .score-dlg .chk-dlg-body { gap: 1rem; }
+      .score-dlg p { margin: .3rem 0 0; line-height: 1.5; }
+      .lg-lead { color: var(--muted); }
+      .lg-step h4 { display: flex; align-items: center; gap: .55rem; margin: 0 0 .45rem; font-size: 1rem; }
+      .lg-n { display: inline-grid; place-items: center; inline-size: 1.5rem; block-size: 1.5rem; border-radius: 50%; background: var(--surface-2); border: 1px solid var(--border); font-size: .8rem; }
+      .lg-scale { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; }
+      .lg-band { display: grid; gap: .1rem; padding: .55rem .7rem; border-radius: .6rem; border-top: 4px solid var(--muted); background: var(--surface-2); }
+      .lg-band.ok { border-top-color: var(--accent); } .lg-band.warn { border-top-color: var(--warn); } .lg-band.crit { border-top-color: var(--danger); }
+      .lg-band small { color: var(--muted); }
+      .lg-calc { padding: .6rem .8rem; border-radius: .6rem; background: var(--surface-2); }
       #exp-dlg { inline-size: min(32rem, 100% - 2rem); }
       #exp-dlg form { display: grid; gap: 1rem; }
       #exp-dlg .commit { display: grid; grid-template-columns: auto 1fr; gap: .6rem; align-items: start; padding: .8rem; border: 1px solid var(--border); border-radius: .8rem; background: var(--surface-2); font-size: .9rem; line-height: 1.45; }
@@ -1615,6 +1628,6 @@
   </dialog>
 
   <script src="/vendor/chart.umd.js"></script>
-  <script src="/app.js?v=1.11.0"></script>
+  <script src="/app.js?v=1.11.1"></script>
 </body>
 </html>

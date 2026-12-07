@@ -676,10 +676,12 @@
     const sc = h.score && h.score.overall;
     if (sc) {
       const c = el('article', { className: 'score-card overall' });
+      const how = el('button', { type: 'button', className: 'score-how', textContent: 'ⓘ How the score is calculated' });
+      how.addEventListener('click', () => openScoreLegend(sc));
       c.dataset.level = sc.score == null ? 'na' : sc.level; c.style.setProperty('--p', String(sc.score == null ? 0 : sc.score));
       c.append(el('div', { className: 'ring' }, el('span', {}, el('b', { textContent: sc.score == null ? '–' : String(sc.score) }), el('small', { textContent: 'of 100' }))),
         el('div', {}, el('h3', { textContent: 'Overall health score' }), el('div', { className: 'score-rate', textContent: sc.label }),
-          el('div', { className: 'score-meta', textContent: `${rated} rated checks · run ${fmt(Date.parse(h.generatedAt))} · ${(h.durationMs / 1000).toFixed(1)} s` })));
+          el('div', { className: 'score-meta', textContent: `${rated} rated checks · run ${fmt(Date.parse(h.generatedAt))} · ${(h.durationMs / 1000).toFixed(1)} s` }), how));
       c.setAttribute('aria-label', `Overall health score: ${sc.score == null ? 'not rated' : `${sc.score} out of 100, ${sc.label}`}`);
       cards.push(c);
     }
@@ -697,6 +699,54 @@
     };
     cards.push(status('crit', 'Critical', by.crit), status('warn', 'Needs attention', by.warn), status('ok', 'OK', by.ok, by.other));
     return el('div', { className: 'sqlr-score' }, el('div', { className: 'score-cards' }, ...cards));
+  }
+  // Floating window: legend of the score weights (lib/score.js) and the points of this run.
+  function openScoreLegend(sc) {
+    let dlg = $('#score-dlg');
+    if (!dlg) {
+      dlg = el('dialog', { id: 'score-dlg', className: 'chk-dlg score-dlg' });
+      dlg.setAttribute('aria-labelledby', 'score-dlg-title');
+      const close = el('button', { type: 'button', className: 'btn-sec', textContent: 'Close' });
+      close.addEventListener('click', () => dlg.close());
+      dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+      dlg.append(el('div', { className: 'chk-dlg-head' }, el('h3', { id: 'score-dlg-title', textContent: 'How the health score is calculated' }), close), el('div', { className: 'chk-dlg-body' }));
+      document.body.append(dlg);
+    }
+    dlg.dataset.level = sc && sc.score != null ? sc.level : 'na';
+    const tbl = (cols, rows) => el('div', { className: 'tbl-wrap' }, el('table', {}, el('thead', {}, el('tr', {}, ...cols.map((x) => el('th', { textContent: x })))),
+      el('tbody', {}, ...rows.map((r) => el('tr', {}, ...r.map((x) => (x instanceof Node ? el('td', {}, x) : el('td', { textContent: x }))))))));
+    const pill = (k, t) => el('span', { className: `pill ${k}`, textContent: t });
+    const step = (n, title, ...kids) => el('section', { className: 'lg-step' }, el('h4', {}, el('span', { className: 'lg-n', textContent: String(n) }), document.createTextNode(title)), ...kids);
+    const parts = [
+      el('p', { className: 'lg-lead', textContent: 'Every rated check has the same weight. The score is the average of the points of all rated checks, then held down by a cap when something is not OK, so one serious finding cannot hide behind many good checks.' }),
+      step(1, 'Points per check (max 100)',
+        tbl(['Status', 'Points', 'Counted in the score'], [
+          [pill('ok', 'OK'), '100', 'Yes'], [pill('warn', 'NOT OK'), '50', 'Yes'], [pill('crit', 'CRITICAL'), '0', 'Yes'],
+          [pill('info', 'INFO'), '-', 'No'], [pill('na', 'NOT CHECKED'), '-', 'No']]),
+        el('p', { textContent: 'Checks that judge each database (backup, CHECKDB, database properties, auto growth, VLF, Query Store) count in proportion: databases that pass earn 100, failing ones the points of the check status. Example: 10 of 10 databases without a backup (critical) = 0 points; 5 of them fixed = 50 points.' })),
+      step(2, 'Average', el('p', { textContent: 'Average of the points of all rated checks. There is no weight per category: a category with more checks (Performance has the most) counts more.' })),
+      step(3, 'Cap (the lowest cap of all failing checks applies)',
+        tbl(['Worst finding', 'Score at most', 'Per-database check'], [
+          [pill('crit', 'CRITICAL'), '69', '45 to 69, by the share of databases fixed'],
+          [pill('warn', 'NOT OK'), '89', '70 to 89, by the share of databases fixed'],
+          [pill('ok', 'All OK'), '100', '-']])),
+      step(4, 'Rating', el('div', { className: 'lg-scale' },
+        ...[['crit', '0 to 49', 'Poor'], ['warn', '50 to 74', 'Fair'], ['ok', '75 to 89', 'Good'], ['ok', '90 to 100', 'Excellent']]
+          .map(([k, r, t]) => el('div', { className: `lg-band ${k}` }, el('b', { textContent: t }), el('small', { textContent: r }))))),
+    ];
+    if (sc && sc.score != null) {
+      const capTxt = sc.cap ? `capped at ${sc.cap.value} by "${sc.cap.by}" (${sc.cap.status === 'crit' ? 'CRITICAL' : 'NOT OK'})` : 'no cap below the average';
+      const detail = (sc.detail || []).slice().sort((a, b) => a.points - b.points);
+      parts.push(step(5, 'This run',
+        el('p', { className: 'lg-calc' }, el('span', { textContent: `Average ${sc.average} of ${sc.judged} rated checks, ${capTxt}, so the score is ` }), el('b', { textContent: `${sc.score} / 100 (${sc.label})` }), el('span', { textContent: '.' })),
+        detail.length ? tbl(['Check', 'Group', 'Status', 'Databases OK', 'Points', 'Cap'], detail.map((d) => [
+          d.title || d.id || '', d.group || '', pill(d.status, d.status === 'ok' ? 'OK' : d.status === 'warn' ? 'NOT OK' : 'CRITICAL'),
+          d.unit && d.total ? `${d.ok} of ${d.total}` : '-', `${d.points} / 100`, d.cap == null ? '-' : String(d.cap)])) : el('span')));
+    }
+    const body = dlg.querySelector('.chk-dlg-body');
+    body.replaceChildren(...parts);
+    body.scrollTop = 0;
+    if (!dlg.open) dlg.showModal();
   }
   // Floating window with the checks of one status.
   function openChecks(title, key, list, extra = []) {
