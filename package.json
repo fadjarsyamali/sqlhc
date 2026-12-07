@@ -4,7 +4,8 @@
   "description": "SQL Server Health Check with Windows Performance Monitor (logman) collection and live charts",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "start:lan": "set HOST=0.0.0.0&& node server.js"
   },
   "engines": {
     "node": ">=18"
