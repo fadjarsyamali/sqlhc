@@ -1443,7 +1443,7 @@ app.post('/api/sql/report/docx', wrap(async (req, res) => {
   let logoFound = true;
   for (const r of list) {
     const label = [sess.label, multi ? r.role : ''].filter(Boolean).join(' - ');
-    const out = await report.buildSqlDocx({ sess: { host: r.address, label, info: r.info || sess.info }, health: r.health, pic, reviewer: confluence.reviewerName() || undefined, date: new Date(r.health.generatedAt || Date.now()) });
+    const out = await report.buildSqlDocx({ sess: { host: r.address, label, info: r.info || sess.info, role: r.role, topology: sess.topology, sqlResults: sess.sqlResults }, health: r.health, pic, reviewer: confluence.reviewerName() || undefined, acknowledger: confluence.acknowledgerName(), date: new Date(r.health.generatedAt || Date.now()) });
     logoFound = logoFound && out.logoFound;
     files.push({ name: `SQLHC_Instance_${String(r.address).replace(/[^A-Za-z0-9.-]/g, '_')}_${stamp}.docx`, data: out.buffer });
   }

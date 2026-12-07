@@ -35,9 +35,9 @@ Summary Penyelesaian Temuan (counts and the findings table whose Status column t
 SQL Server Health Check Report with the 21 sections of the form in their order (SQL Server Info ... List IP Client),
 each with a Recommended box, the result and the tables (long tables collapsed), then Other Checks and the PIC sign-off.
 New checks for the form: `file_location` (MDF/LDF/tempdb drive), `errorlog` (xp_readerrorlog, needs sysadmin or
-securityadmin) and `clients` (client IP and program). The Word report still uses the layout below.
+securityadmin) and `clients` (client IP and program). The Word report uses the same layout: both read `lib/formmodel.js`.
 
-## Word and Confluence report are identical (v1.6.2, Word only since v1.11)
+## Earlier layout (v1.6.2 to v1.10, replaced by the form layout above)
 Both outputs are built from one content model (`lib/reportmodel.js`): the same sections, order, numbers and wording
 (findings table, 1. Executive Summary, 2. Instance Specification, 3. Check Results by group, 4. Final Conclusion).
 Only the look differs (Word styling vs Confluence macros). The Confluence page has an extra table of contents.
