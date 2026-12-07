@@ -666,41 +666,58 @@
       document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
     } catch (err) { show(sqlStatus, err.message, 'error'); } finally { setBusy(btn, false); }
   }
+  // Score cards by status: overall score, then Critical / Needs attention / OK.
+  // A status card opens a floating window with the details of its checks.
   function scoreCards(h) {
-    const sc = h.score; if (!sc) return el('div');
-    const card = (o, title, extra = {}) => {
-      const lvl = o.score == null ? 'na' : o.level;
-      const c = el('article', { className: 'score-card' + (extra.overall ? ' overall' : '') });
-      c.dataset.level = lvl; c.style.setProperty('--p', String(o.score == null ? 0 : o.score));
-      const meta = el('div', { className: 'score-meta', textContent: `${o.counts.crit} critical · ${o.counts.warn} warning · ${o.counts.ok} OK` });
-      if (extra.overall) {
-        const ring = el('div', { className: 'ring' }, el('span', {}, el('b', { textContent: o.score == null ? '–' : String(o.score) }), el('small', { textContent: 'of 100' })));
-        c.append(ring, el('div', {}, el('h3', { textContent: title }), el('div', { className: 'score-rate', textContent: o.label }), meta));
-      } else {
-        c.append(el('h3', { textContent: title }),
-          el('div', { className: 'score-num' }, document.createTextNode(o.score == null ? '–' : String(o.score)), el('small', { textContent: ' / 100' })),
-          el('div', { className: 'score-bar' }, el('i')), el('div', { className: 'score-rate', textContent: o.label }), meta);
-      }
-      c.setAttribute('aria-label', `${title}: ${o.score == null ? 'not rated' : `${o.score} out of 100, ${o.label}`}`);
+    const by = { crit: [], warn: [], ok: [], other: [] };
+    for (const c of h.checks || []) (by[c.status] || by.other).push(c);
+    const rated = by.crit.length + by.warn.length + by.ok.length;
+    const cards = [];
+    const sc = h.score && h.score.overall;
+    if (sc) {
+      const c = el('article', { className: 'score-card overall' });
+      c.dataset.level = sc.score == null ? 'na' : sc.level; c.style.setProperty('--p', String(sc.score == null ? 0 : sc.score));
+      c.append(el('div', { className: 'ring' }, el('span', {}, el('b', { textContent: sc.score == null ? '–' : String(sc.score) }), el('small', { textContent: 'of 100' }))),
+        el('div', {}, el('h3', { textContent: 'Overall health score' }), el('div', { className: 'score-rate', textContent: sc.label }),
+          el('div', { className: 'score-meta', textContent: `${rated} rated checks · run ${fmt(Date.parse(h.generatedAt))} · ${(h.durationMs / 1000).toFixed(1)} s` })));
+      c.setAttribute('aria-label', `Overall health score: ${sc.score == null ? 'not rated' : `${sc.score} out of 100, ${sc.label}`}`);
+      cards.push(c);
+    }
+    const status = (key, title, list, extra = []) => {
+      const c = el('button', { type: 'button', className: 'score-card stat-card' });
+      c.dataset.level = list.length ? key : 'na';
+      c.style.setProperty('--p', String(rated ? Math.round(list.length / rated * 100) : 0));
+      c.append(el('h3', { textContent: title }),
+        el('div', { className: 'score-num' }, document.createTextNode(String(list.length)), el('small', { textContent: list.length === 1 ? ' check' : ' checks' })),
+        el('div', { className: 'score-bar' }, el('i')),
+        el('div', { className: 'score-meta', textContent: list.length ? 'Click for details' : 'Nothing here' + (extra.length ? ' · click for info' : '') }));
+      c.setAttribute('aria-label', `${title}: ${list.length} checks. Open details.`);
+      c.addEventListener('click', () => openChecks(title, key, list, extra));
       return c;
     };
-    return el('div', { className: 'sqlr-score' },
-      el('div', { className: 'score-cards' }, card(sc.overall, 'Overall health score', { overall: true }), ...sc.groups.map((g) => card(g, g.group))),
-      el('p', { className: 'score-note', textContent: 'Each OK check counts 100, warning 50, critical 0, averaged. Checks that judge each database count in proportion to the databases that pass (fixing 5 of 10 databases without a backup moves that check from 0 to 50 points). A critical finding caps the score at 69 (per-database check: 45 to 69 by the share fixed) and a warning at 89 (70 to 89). Info and not-checked items are not rated.' }),
-      scoreDetail(sc.overall));
+    cards.push(status('crit', 'Critical', by.crit), status('warn', 'Needs attention', by.warn), status('ok', 'OK', by.ok, by.other));
+    return el('div', { className: 'sqlr-score' }, el('div', { className: 'score-cards' }, ...cards));
   }
-  // "Score detail": points per check, databases OK of all, and the cap that applies.
-  function scoreDetail(o) {
-    const list = (o && o.detail) || [];
-    if (!list.length) return el('span');
-    const n1 = (v) => String(Math.round(Number(v) * 10) / 10);
-    const how = `Average of ${list.length} rated checks: ${n1(o.average)} points.${o.cap ? ` Capped at ${n1(o.cap.value)} by "${o.cap.by}", so the score is ${o.score}.` : ` Score ${o.score}.`}`;
-    const rows = [...list].sort((a, b) => a.points - b.points).map((d) => el('tr', {},
-      el('td', { textContent: d.group || '' }), el('td', { textContent: d.title || d.id || '' }), el('td', {}, el('span', { className: 'pill ' + d.status, textContent: d.status === 'ok' ? 'OK' : d.status === 'warn' ? 'Needs attention' : 'Critical' })),
-      el('td', { textContent: d.total != null && d.ok != null ? `${d.ok} / ${d.total}` : '-' }), el('td', { textContent: `${n1(d.points)} / ${d.max || 100}` }), el('td', { textContent: d.cap == null ? '-' : n1(d.cap) })));
-    return el('details', { className: 'chk score-detail' }, el('summary', {}, el('b', { textContent: 'Score detail: points per check' })),
-      el('div', { className: 'chk-body' }, el('p', { className: 'chk-sum', textContent: how }),
-        el('div', { className: 'tbl-wrap' }, el('table', {}, el('thead', {}, el('tr', {}, ...['Group', 'Check', 'Status', 'Databases OK', 'Points', 'Cap'].map((x) => el('th', { textContent: x })))), el('tbody', {}, ...rows)))));
+  // Floating window with the checks of one status.
+  function openChecks(title, key, list, extra = []) {
+    let dlg = $('#chk-dlg');
+    if (!dlg) {
+      dlg = el('dialog', { id: 'chk-dlg', className: 'chk-dlg' });
+      dlg.setAttribute('aria-labelledby', 'chk-dlg-title');
+      const close = el('button', { type: 'button', className: 'btn-sec', textContent: 'Close' });
+      close.addEventListener('click', () => dlg.close());
+      dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+      dlg.append(el('div', { className: 'chk-dlg-head' }, el('h3', { id: 'chk-dlg-title' }), close), el('div', { className: 'chk-dlg-body' }));
+      document.body.append(dlg);
+    }
+    dlg.dataset.level = key;
+    dlg.querySelector('#chk-dlg-title').textContent = `${title} (${list.length})`;
+    const body = dlg.querySelector('.chk-dlg-body');
+    const parts = list.length ? list.map((c) => chkEl(c, key !== 'ok')) : [el('p', { textContent: 'No checks in this category.' })];
+    if (extra.length) parts.push(el('h4', { className: 'chk-dlg-sub', textContent: `Info and not checked (${extra.length})` }), ...extra.map((c) => chkEl(c, false)));
+    body.replaceChildren(...parts);
+    body.scrollTop = 0;
+    if (!dlg.open) dlg.showModal();
   }
   const hasSqlData = () => !!(S.sqlHealth || (S.sqlResults || []).some((r) => r.health));
   // ----- several nodes: one tab per node -----
@@ -764,29 +781,25 @@
     copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(text); copy.textContent = 'Copied'; } catch { const r = document.createRange(); r.selectNodeContents(pre); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); copy.textContent = 'Selected: press Ctrl+C'; } setTimeout(() => { copy.textContent = 'Copy script'; }, 2500); });
     return [el('div', { className: 'chk-script-head' }, el('b', { textContent: title }), copy), pre];
   }
+  const sqlPill = (st, text) => el('span', { className: 'pill ' + st, textContent: text || SQL_LABEL[st] || st });
+  // One check as an expandable block.
+  function chkEl(c, open) {
+    const body = el('div', { className: 'chk-body' }, el('p', { className: 'chk-sum', textContent: c.summary }));
+    if (c.advice) body.append(el('p', { className: 'chk-advice', textContent: `Advice: ${c.advice}` }));
+    if (c.table && c.table.rows.length) {
+      body.append(el('div', { className: 'tbl-wrap' }, el('table', {}, el('thead', {}, el('tr', {}, ...c.table.columns.map((x) => el('th', { textContent: x })))),
+        el('tbody', {}, ...c.table.rows.map((r) => el('tr', {}, ...r.map((x) => sqlCell(x))))))));
+      if (c.table.total > c.table.rows.length) body.append(el('p', { className: 'chk-basis', textContent: `Showing ${c.table.rows.length} of ${c.table.total} rows.` }));
+    }
+    if (c.script) body.append(...scriptBlock('Remediation script', c.script));
+    if (c.scriptSecret) body.append(...scriptBlock('CREATE LOGIN script from sp_help_revlogin (contains a password hash; shown here only, not in the reports)', c.scriptSecret));
+    if (c.basis) body.append(el('p', { className: 'chk-basis', textContent: `Basis: ${c.basis}` }));
+    const d = el('details', { className: 'chk' }, el('summary', {}, el('b', { textContent: c.title }), el('small', { className: 'chk-grp', textContent: c.group || '' }), sqlPill(c.status)), body);
+    d.dataset.status = c.status; d.open = !!open;
+    return d;
+  }
   function renderSql(h) {
-    const pill = (st, text) => el('span', { className: 'pill ' + st, textContent: text || SQL_LABEL[st] || st });
-    const sum = el('div', { className: 'sqlr-summary' }, el('strong', { textContent: 'Overall status:' }), pill(h.overall),
-      ...['crit', 'warn', 'ok', 'info', 'na'].filter((k) => h.counts && h.counts[k]).map((k) => pill(k, `${h.counts[k]} ${SQL_LABEL[k].toLowerCase()}`)),
-      el('small', { textContent: `Run ${fmt(Date.parse(h.generatedAt))} · ${(h.durationMs / 1000).toFixed(1)} s` }));
-    const groups = new Map();
-    for (const c of h.checks) { if (!groups.has(c.group)) groups.set(c.group, []); groups.get(c.group).push(c); }
-    const secs = [...groups].map(([g, list]) => el('section', { className: 'sqlr-grp' }, el('h3', { textContent: g }), ...list.map((c) => {
-      const body = el('div', { className: 'chk-body' }, el('p', { className: 'chk-sum', textContent: c.summary }));
-      if (c.advice) body.append(el('p', { className: 'chk-advice', textContent: `Advice: ${c.advice}` }));
-      if (c.table && c.table.rows.length) {
-        body.append(el('div', { className: 'tbl-wrap' }, el('table', {}, el('thead', {}, el('tr', {}, ...c.table.columns.map((x) => el('th', { textContent: x })))),
-          el('tbody', {}, ...c.table.rows.map((r) => el('tr', {}, ...r.map((x) => sqlCell(x))))))));
-        if (c.table.total > c.table.rows.length) body.append(el('p', { className: 'chk-basis', textContent: `Showing ${c.table.rows.length} of ${c.table.total} rows.` }));
-      }
-      if (c.script) body.append(...scriptBlock('Remediation script', c.script));
-      if (c.scriptSecret) body.append(...scriptBlock('CREATE LOGIN script from sp_help_revlogin (contains a password hash; shown here only, not in the reports)', c.scriptSecret));
-      if (c.basis) body.append(el('p', { className: 'chk-basis', textContent: `Basis: ${c.basis}` }));
-      const d = el('details', { className: 'chk' }, el('summary', {}, el('b', { textContent: c.title }), pill(c.status)), body);
-      d.dataset.status = c.status; if (c.status === 'warn' || c.status === 'crit') d.open = true;
-      return d;
-    })));
-    sqlRes.replaceChildren(scoreCards(h), sum, ...secs); sqlExp.hidden = false; sqlConf.hidden = false; sqlDash.hidden = false;
+    sqlRes.replaceChildren(scoreCards(h)); sqlExp.hidden = false; sqlConf.hidden = false; sqlDash.hidden = false;
   }
   on('sql-export', 'click', async () => {
     if (S.busy.sqlx || !S.token || !hasSqlData()) return;

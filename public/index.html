@@ -658,6 +658,19 @@
       .score-rate { font-weight: 650; color: var(--lv); font-size: .9rem; }
       .score-meta { font-size: .76rem; color: var(--muted); }
       .score-note { font-size: .78rem; color: var(--muted); margin: 0; }
+      .stat-card { font: inherit; color: inherit; text-align: start; cursor: pointer; border-top: 4px solid var(--lv); transition: transform .12s, box-shadow .12s; }
+      .stat-card:hover, .stat-card:focus-visible { transform: translateY(-2px); box-shadow: var(--shadow); }
+      .stat-card .score-num { color: var(--lv); }
+      .chk-dlg { width: min(64rem, 100% - 2rem); max-block-size: 88vh; padding: 0; display: none; }
+      .chk-dlg[open] { display: flex; flex-direction: column; }
+      .chk-dlg[data-level="crit"] { border-top: 5px solid var(--danger); }
+      .chk-dlg[data-level="warn"] { border-top: 5px solid var(--warn); }
+      .chk-dlg[data-level="ok"] { border-top: 5px solid var(--accent); }
+      .chk-dlg-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1rem 1.4rem; border-bottom: 1px solid var(--border); }
+      .chk-dlg-head h3 { margin: 0; }
+      .chk-dlg-body { overflow: auto; padding: 1rem 1.4rem 1.4rem; display: grid; gap: .6rem; }
+      .chk-dlg-sub { margin: .8rem 0 0; font-size: .95rem; color: var(--muted); }
+      .chk-grp { color: var(--muted); font-size: .75rem; margin-inline-start: .4rem; }
       #exp-dlg { inline-size: min(32rem, 100% - 2rem); }
       #exp-dlg form { display: grid; gap: 1rem; }
       #exp-dlg .commit { display: grid; grid-template-columns: auto 1fr; gap: .6rem; align-items: start; padding: .8rem; border: 1px solid var(--border); border-radius: .8rem; background: var(--surface-2); font-size: .9rem; line-height: 1.45; }
@@ -1602,6 +1615,6 @@
   </dialog>
 
   <script src="/vendor/chart.umd.js"></script>
-  <script src="/app.js?v=1.10.1"></script>
+  <script src="/app.js?v=1.11.0"></script>
 </body>
 </html>
