@@ -1,16 +1,22 @@
-# Kirim kode sqlhc dari mesin ini ke C:\sqlhc di server Prod lewat PowerShell Remoting
-# (WinRM, port 5985). Tidak memakai share folder dan tidak butuh internet di Prod.
+# Siapkan versi baru sqlhc untuk server Prod.
 #
-#   .\deploy.ps1                      -> kirim ke 172.18.42.169, C:\sqlhc
-#   .\deploy.ps1 -DryRun              -> hanya siapkan paket dan tampilkan isinya
-#   .\deploy.ps1 -WithNodeModules     -> ikut kirim node_modules (otomatis jika di Prod belum ada)
-#   .\deploy.ps1 -Server NAMA-SERVER -Path D:\sqlhc
+# Mode default (PC kantor tidak bisa konek langsung ke Prod):
+#   .\deploy.ps1                    -> buat C:\sqlhc\sqlhc_deploy.zip (hanya kode)
+#   .\deploy.ps1 -WithNodeModules   -> zip ikut berisi node_modules (untuk pertama kali)
+#   Lalu copy-paste SATU file zip itu ke Prod (misal lewat Remote Desktop),
+#   klik kanan > Extract All > tujuan C:\sqlhc, centang timpa file. Restart aplikasi.
 #
-# Yang TIDAK dikirim (milik masing-masing mesin): config\credentials.json,
+# Mode langsung (hanya jika WinRM ke Prod bisa):
+#   .\deploy.ps1 -Remote [-Server 172.18.42.169] [-Path C:\sqlhc]
+#
+#   -DryRun  -> hanya tampilkan isi paket
+#
+# Yang TIDAK pernah ikut (milik masing-masing mesin): config\credentials.json,
 # config\confluence.json, data\servers.json, data\plans, .git, _backup, *.zip, *.log, *.bundle.
-# File di Prod tidak pernah dihapus, hanya ditimpa dengan versi baru.
+# Jadi extract di Prod aman: config dan data di sana tidak tertimpa, dan tidak ada file yang dihapus.
 
 param(
+    [switch]$Remote,
     [string]$Server = '172.18.42.169',
     [string]$Path = 'C:\sqlhc',
     [switch]$WithNodeModules,
@@ -20,6 +26,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Source = $PSScriptRoot
+$OutZip = Join-Path $Source 'sqlhc_deploy.zip'
 
 if (Get-Command git -ErrorAction SilentlyContinue) {
     $dirty = git -C $Source status --porcelain
@@ -27,31 +34,27 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
         Write-Host "Peringatan: ada perubahan yang belum di-commit:" -ForegroundColor Yellow
         $dirty | ForEach-Object { Write-Host "  $_" }
     }
-    Write-Host ("Versi yang dikirim: " + (git -C $Source log -1 --format='%h %s'))
+    Write-Host ("Versi: " + (git -C $Source log -1 --format='%h %s'))
 }
 
-# 1. Sambung ke Prod (dilewati saat DryRun)
+# 1. Mode langsung: sambung ke Prod dulu
 $session = $null
-if (-not $DryRun) {
+if ($Remote -and -not $DryRun) {
     $opts = @{ ComputerName = $Server }
     if ($Credential) { $opts.Credential = $Credential }
     try {
         $session = New-PSSession @opts
     } catch {
         Write-Host "Gagal tersambung ke $Server lewat WinRM: $($_.Exception.Message)" -ForegroundColor Red
-        Write-Host "Cek: Enable-PSRemoting di Prod, port 5985 terbuka, dan (jika pakai IP) TrustedHosts di mesin ini."
+        Write-Host "Pakai mode default saja: .\deploy.ps1 (buat zip, lalu copy-paste ke Prod)."
         exit 1
     }
     $hasModules = Invoke-Command -Session $session -ScriptBlock { param($p) Test-Path (Join-Path $p 'node_modules') } -ArgumentList $Path
-    if (-not $hasModules -and -not $WithNodeModules) {
-        Write-Host "node_modules belum ada di Prod, ikut dikirim." -ForegroundColor Cyan
-        $WithNodeModules = $true
-    }
+    if (-not $hasModules) { Write-Host "node_modules belum ada di Prod, ikut dikirim." -ForegroundColor Cyan; $WithNodeModules = $true }
 }
 
-# 2. Siapkan paket di folder sementara
+# 2. Siapkan paket
 $stage = Join-Path $env:TEMP ("sqlhc_deploy_" + [guid]::NewGuid().ToString('N'))
-$zip = "$stage.zip"
 $excludeDirs = @('.git', '_backup', (Join-Path $Source 'data\plans'))
 if (-not $WithNodeModules) { $excludeDirs += (Join-Path $Source 'node_modules') }
 $excludeFiles = @('credentials.json', 'confluence.json', 'servers.json', '*.zip', '*.log', '*.bundle')
@@ -66,18 +69,27 @@ Write-Host "Paket: $($files.Count) file, $sizeMb MB (node_modules: $([bool]$With
 if ($DryRun) {
     Get-ChildItem $stage -Name | ForEach-Object { Write-Host "  $_" }
     Remove-Item $stage -Recurse -Force
-    Write-Host "DRY RUN: tidak ada yang dikirim ke $Server." -ForegroundColor Cyan
+    Write-Host "DRY RUN: tidak ada zip yang dibuat atau dikirim." -ForegroundColor Cyan
     exit 0
 }
 
-Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -Force
+if (Test-Path $OutZip) { Remove-Item $OutZip -Force }
+Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $OutZip
 Remove-Item $stage -Recurse -Force
 
-# 3. Kirim dan ekstrak di Prod
+if (-not $Remote) {
+    $zipMb = [math]::Round((Get-Item $OutZip).Length / 1MB, 1)
+    Write-Host ""
+    Write-Host "Siap: $OutZip ($zipMb MB)" -ForegroundColor Green
+    Write-Host "Langkah di Prod: paste zip ini, klik kanan > Extract All > tujuan $Path, timpa file yang ada, lalu restart aplikasi."
+    exit 0
+}
+
+# 3. Mode langsung: kirim dan ekstrak di Prod
 try {
     $remoteZip = Invoke-Command -Session $session -ScriptBlock { Join-Path $env:TEMP 'sqlhc_deploy.zip' }
     Write-Host "Mengirim ke ${Server}:$Path ..."
-    Copy-Item -Path $zip -Destination $remoteZip -ToSession $session -Force
+    Copy-Item -Path $OutZip -Destination $remoteZip -ToSession $session -Force
     Invoke-Command -Session $session -ScriptBlock {
         param($z, $p)
         if (-not (Test-Path $p)) { New-Item -ItemType Directory -Path $p | Out-Null }
@@ -85,8 +97,6 @@ try {
         Remove-Item $z -Force
     } -ArgumentList $remoteZip, $Path
 } finally {
-    Remove-Item $zip -Force -ErrorAction SilentlyContinue
     Remove-PSSession $session
 }
-
 Write-Host "Selesai. Restart aplikasi sqlhc di Prod supaya versi baru dipakai." -ForegroundColor Green
