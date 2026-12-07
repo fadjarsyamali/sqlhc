@@ -96,6 +96,8 @@ Dashboards: Completion = average progress (DONE 100%, IN PROGRESS its share fixe
 When more than one target is configured, the Publish dialog shows a checkbox per target (the choice is remembered in the browser). Each chosen target is published on its own: one failing does not stop the others, and the result lists the page links per target. Page numbers (`SQL Server <NNN>.`) and the `SQL Server 000.` dashboards are kept per target. *Update dashboards* uses the targets last chosen in the Publish dialog.
 
 ## More remediation scripts (v1.5.4)
+- **Transaction log VLF count** (more than 1,000 VLFs, NOT OK, never critical): per database a log shrink, then growth back to the current size in steps of at most 8 GB and a fixed FILEGROWTH (512 MB to 4 GB), with a remediation plan in the advice.
+- **Page life expectancy** (below 1,000 seconds, NOT OK, never critical): a remediation plan and read-only diagnostics (PLE per NUMA node, buffer pool per database, top queries by logical reads, memory grants, memory clerks, max server memory).
 - **DBCC CHECKDB** (not checked in 30 days): a `DBCC CHECKDB` statement per database (PHYSICAL_ONLY above 500 GB of data) plus a weekly SQL Agent job (Sunday 01:00) that checks all user databases.
 - **Database files and auto growth**: `ALTER DATABASE ... MODIFY FILE (... FILEGROWTH = n MB)` per flagged file with a suggested fixed size (data 256/512/1024 MB by file size, log 256 MB or 512 MB above 10 GB). Disabled growth, read-only and offline databases are written as comments.
 - **SQL Server Agent stopped**: command prompt, PowerShell and T-SQL options to start the service (named instances use `SQLAgent$<instance>`), set it to automatic start and verify, with troubleshooting hints.
