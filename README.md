@@ -28,7 +28,16 @@ The start page shows the BRI logo and the DBA logo large, with the start card be
 - When Always On, log shipping or mirroring is detected, every node is checked for the logins `sql_exporter` and `sa` (sys.server_principals) before the run. A node without them is **not health-checked**: its tab shows why. The CREATE LOGIN script of `sql_exporter` is taken with `sp_help_revlogin` (in `master`) from a node that has the login and shown with a Copy button. If `sp_help_revlogin` is missing or fails, a warning says so. The script holds a password hash: it appears only in the application, never in Word, Confluence or the saved health.json. The result of this precheck is also a check, "Required logins on all nodes", in the High Availability group of the reports of the nodes that were checked.
 - New checks in the Performance group: **Query Store status** (databases with Query Store on: state, capture mode, storage, retention) and **Query Store regressed queries (last 7 days)**: baseline = earlier 6 days, recent = last 24 h; a query is regressed when it ran at least 5 times in both windows, recent average duration is at least 100 ms and at least 2x the baseline. The table shows query text, executions, average duration, CPU, logical and physical reads, plan IDs and whether the plan changed. The recent and baseline execution plans are saved as .sqlplan files (download button in the app). If no database has Query Store on, the check says so and is skipped.
 
-## Word and Confluence report are identical (v1.6.2)
+## Confluence page in the "FORM DATABASE HEALTHCHECK v2" layout (v1.11)
+The Confluence page follows the form the DBA team already uses (FRM-DBA-HC-01): header with form code, revision and date;
+Server Information (one column per node); Database Information; Executive Summary (one row per item, OK / NOT OK);
+Summary Penyelesaian Temuan (counts and the findings table whose Status column the dashboards read); then
+SQL Server Health Check Report with the 21 sections of the form in their order (SQL Server Info ... List IP Client),
+each with a Recommended box, the result and the tables (long tables collapsed), then Other Checks and the PIC sign-off.
+New checks for the form: `file_location` (MDF/LDF/tempdb drive), `errorlog` (xp_readerrorlog, needs sysadmin or
+securityadmin) and `clients` (client IP and program). The Word report still uses the layout below.
+
+## Word and Confluence report are identical (v1.6.2, Word only since v1.11)
 Both outputs are built from one content model (`lib/reportmodel.js`): the same sections, order, numbers and wording
 (findings table, 1. Executive Summary, 2. Instance Specification, 3. Check Results by group, 4. Final Conclusion).
 Only the look differs (Word styling vs Confluence macros). The Confluence page has an extra table of contents.

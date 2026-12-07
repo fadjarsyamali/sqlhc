@@ -1032,7 +1032,7 @@ async function publishSqlToTarget({ sess, pic, only, multi, target }) {
         : String(overall.label || 'NOT RATED').toUpperCase();
       const title = `SQL Server {{SEQ}}. Q${confluence.reportPeriod().q} ${confluence.reportPeriod().year} ${reportLabel} - ${overallScore}`;
       try {
-        const buildArgs = { sess: { host: r.address, label, info }, health: r.health, pic, reviewer, acknowledger, date: stamp, mentions, plans: r.plans };
+        const buildArgs = { sess: { host: r.address, label, info, role: r.role, topology: sess.topology, sqlResults: sess.sqlResults }, health: r.health, pic, reviewer, acknowledger, date: stamp, mentions, plans: r.plans };
         let built = confluence.buildSqlStorage(buildArgs);
         let finalTitle = title;
         let pageId = null;
