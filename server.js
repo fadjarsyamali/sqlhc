@@ -1055,6 +1055,7 @@ async function publishSqlToTarget({ sess, pic, only, multi, target }) {
         const attachments = built.planFiles.map((name) => ({ filename: name, contentType: 'application/xml', data: Buffer.from(String(r.plans.get(name)), 'utf8') }));
         const page = await confluence.publish({ title: finalTitle, html: built.html, attachments, ownLogo: true, pageId });
         pages.push({ node: r.name, ...page });
+        if (r.histDir) history.addLink(r.histDir, { target, title: page.title, url: page.url });
         log(`confluence [${target}] sql publish success: ${r.address}, pageId=${page.id}`);
       } catch (err) {
         log(`confluence [${target}] sql publish failed: ${r.address}, ${err.message}`);
@@ -1397,6 +1398,7 @@ function savePlans(sess, r) {
     const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
     const dir = path.join(__dirname, 'data', 'plans', `${String(r.address).replace(/[^A-Za-z0-9.-]/g, '_')}_${stamp}`);
     fs.mkdirSync(dir, { recursive: true });
+    r.histDir = path.basename(dir);
     for (const [name, xml] of r.plans || []) fs.writeFileSync(path.join(dir, name), xml, 'utf8');
     if (r.plans && r.plans.size) {
       h.planDir = dir;

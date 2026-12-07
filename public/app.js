@@ -742,7 +742,7 @@
       const runs = HIST.runs.filter((r) => !t || [r.label, ...r.nodes.flatMap((n) => [n.address, n.name, n.role])].join(' ').toLowerCase().includes(t));
       if (!runs.length) { holder.replaceChildren(el('p', { className: 'lg-lead', textContent: HIST.runs.length ? 'No result matches the search.' : 'No saved results yet. Results are saved after every SQL Server Instance check.' })); return; }
       holder.replaceChildren(el('div', { className: 'tbl-wrap' }, el('table', { className: 'hist-tbl' },
-        el('thead', {}, el('tr', {}, ...['Checked on', 'Server', 'Nodes (click to open)'].map((x) => el('th', { textContent: x })))),
+        el('thead', {}, el('tr', {}, ...['Checked on', 'Server', 'Nodes (click to open)', 'Confluence'].map((x) => el('th', { textContent: x })))),
         el('tbody', {}, ...runs.map((r) => el('tr', {},
           el('td', { className: 'nowrap', textContent: fmt(Date.parse(r.generatedAt)) }),
           el('td', {}, el('b', { textContent: r.label || r.nodes[0].name || r.nodes[0].address })),
@@ -752,13 +752,24 @@
               el('span', {}, el('b', { textContent: n.name || n.address }), el('small', { textContent: [n.name && n.name !== n.address ? n.address : '', n.role, `${n.counts.crit} critical · ${n.counts.warn} attention`].filter(Boolean).join(' · ') })));
             b.addEventListener('click', () => histShow(r, n.id, search.value));
             return b;
-          })))))))));
+          }))),
+          el('td', {}, histLinks(r.nodes, r.nodes.length > 1))))))));
     };
     search.addEventListener('input', draw);
     body.replaceChildren(search, holder);
     draw();
     body.scrollTop = 0;
     search.focus();
+  }
+  // Links to the Confluence report pages of the nodes (set when the result was published).
+  function histLinks(nodes, named) {
+    const links = nodes.flatMap((n) => (n.confluence || []).map((l) => ({ n, l })));
+    if (!links.length) return el('span', { className: 'muted', textContent: 'Not published' });
+    return el('div', { className: 'hist-links' }, ...links.map(({ n, l }) => {
+      const a = el('a', { href: l.url, target: '_blank', rel: 'noopener', textContent: [named ? (n.name || n.address) : '', l.target || 'Confluence'].filter(Boolean).join(' · ') + ' ↗' });
+      a.title = l.title || l.url;
+      return a;
+    }));
   }
   async function histShow(run, id, q) {
     const dlg = histDialog(), body = dlg.querySelector('.chk-dlg-body');
@@ -776,7 +787,8 @@
       t.addEventListener('click', () => { if (x.id !== n.id) histShow(run, x.id, q); });
       return t;
     })) : null;
-    body.replaceChildren(el('div', { className: 'hist-top' }, back, el('span', { className: 'lg-lead', textContent: `${h.serverName || n.name || ''} · checked ${fmt(Date.parse(h.generatedAt))} · read-only view of the saved result` })),
+    body.replaceChildren(el('div', { className: 'hist-top' }, back, el('span', { className: 'lg-lead', textContent: `${h.serverName || n.name || ''} · checked ${fmt(Date.parse(h.generatedAt))} · read-only view of the saved result` }),
+      ...((n.confluence || []).length ? [histLinks([n], false)] : [])),
       ...(tabs ? [tabs] : []), scoreCards(h));
     body.scrollTop = 0;
   }
