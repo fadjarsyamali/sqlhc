@@ -5,6 +5,7 @@ Web UI + Node.js backend. All screens and reports are in English.
 ## Start
 - `npm start`: only this machine, http://127.0.0.1:3000
 - `npm run start:lan`: also reachable from the network, http://<this-machine-IP>:3000 (sets `HOST=0.0.0.0`). Windows Firewall must allow inbound TCP 3000. The app has no login of its own and uses the saved credentials, so anyone who can reach the port can run checks with them.
+- Run as a service (Prod): in PowerShell as Administrator, from C:\sqlhc: `powershell -ExecutionPolicy Bypass -File .\service.ps1 -Install`. It registers the scheduled task `sqlhc` (account SYSTEM, starts with Windows, no login needed, restarts node if it stops), listens on all IPs (`HOST=0.0.0.0`) and opens inbound TCP 3000 in Windows Firewall. Other switches: `-Status`, `-Restart` (after extracting a new deploy zip), `-Stop`, `-Start`, `-Uninstall`. Log: `logs\sqlhc.log`. Nothing to download, so it works without internet.
 
 ## Flow
 1. **START HEALTH CHECK** -> server popup (IP + label) -> **SQL-only** login using the credentials in `config/credentials.json` (progress bar).

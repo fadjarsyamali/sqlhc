@@ -55,7 +55,7 @@ if ($Remote -and -not $DryRun) {
 
 # 2. Siapkan paket
 $stage = Join-Path $env:TEMP ("sqlhc_deploy_" + [guid]::NewGuid().ToString('N'))
-$excludeDirs = @('.git', '_backup', (Join-Path $Source 'data\plans'))
+$excludeDirs = @('.git', '_backup', (Join-Path $Source 'data\plans'), (Join-Path $Source 'logs'))
 if (-not $WithNodeModules) { $excludeDirs += (Join-Path $Source 'node_modules') }
 $excludeFiles = @('credentials.json', 'confluence.json', 'servers.json', '*.zip', '*.log', '*.bundle')
 
