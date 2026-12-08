@@ -84,6 +84,15 @@ app.use((req, res, next) => {
 });
 
 app.use('/assets', express.static(path.join(__dirname, 'assets'), { etag: false, lastModified: false, index: false, setHeaders: (res) => res.set('Cache-Control', 'no-store') }));
+// Version selector (v2 branch): "/" shows V1 / V2 cards, V1 is unchanged and also served at /sqlhc/v1
+// (its page uses relative "assets/..." paths, so /sqlhc/assets is served too).
+const noStore = (res) => res.set('Cache-Control', 'no-store');
+const page = (file) => (req, res) => { noStore(res); res.sendFile(path.join(__dirname, 'public', file)); };
+app.get('/', page('landing.html'));
+app.get(['/sqlhc', '/sqlhc/'], (req, res) => res.redirect('/'));
+app.get(['/sqlhc/v1', '/sqlhc/v1/'], page('index.html'));
+app.get(['/sqlhc/v2', '/sqlhc/v2/'], page('v2/index.html'));
+app.use('/sqlhc/assets', express.static(path.join(__dirname, 'assets'), { etag: false, lastModified: false, index: false, setHeaders: noStore }));
 app.use(express.static(path.join(__dirname, 'public'), { etag: false, lastModified: false, setHeaders: (res) => res.set('Cache-Control', 'no-store') }));
 
 app.get('/vendor/chart.umd.js', (req, res) => {
