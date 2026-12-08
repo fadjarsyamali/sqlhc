@@ -453,7 +453,7 @@
       for (const c of S.sqlCatalog) { if (!groups.has(c.group)) groups.set(c.group, []); groups.get(c.group).push(c); }
       groups.set('Operating system', [{ id: OS_ID, group: 'Operating system', title: 'Health Check OS: Perfmon collection (CPU, memory, disk, network) with report', heavy: false }]);
       $('#sql-checks').replaceChildren(...[...groups].map(([g, list]) => {
-        const gcb = el('input', { type: 'checkbox', checked: g !== 'Operating system' && !list.every((c) => c.heavy) });
+        const gcb = el('input', { type: 'checkbox', checked: g !== 'Operating system' && !list.some((c) => c.heavy) });
         const items = el('div', { className: 'items' }, ...list.map((c) => {
           const cb = el('input', { type: 'checkbox', checked: c.id !== OS_ID && !c.heavy }); cb.dataset.id = c.id; // heavy checks are off by default
           cb.addEventListener('change', () => { gcb.checked = [...items.querySelectorAll('input')].every((x) => x.checked); sqlCount(); });
