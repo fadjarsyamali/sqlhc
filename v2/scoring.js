@@ -24,7 +24,7 @@ function score(results, weights) {
   const byKey = new Map(results.map((r) => [`${r.category}/${r.parameter}`, r]));
   const categories = Object.entries(weights.categories).map(([cid, c]) => {
     const params = Object.entries(c.parameters).map(([pid, [name, w]]) => {
-      const r = byKey.get(`${cid}/${pid}`) || { status: 'NOT_AVAILABLE', evidence: 'No check result was produced for this parameter.' };
+      const r = byKey.get(`${cid}/${pid}`) || { status: 'NOT_AVAILABLE', evidence: 'No Prometheus metric on this server and no SQL check result for this parameter.' };
       if (!(r.status in STATUS)) throw new Error(`Unknown status "${r.status}" for ${cid}/${pid}.`);
       return { id: pid, name, weight: w, status: r.status, points: STATUS[r.status], result: r };
     });

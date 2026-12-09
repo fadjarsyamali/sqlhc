@@ -81,7 +81,7 @@
     const btn = $('#run'); btn.disabled = true; btn.textContent = 'Running… (about 15-60 s)';
     showErr(''); setSteps(5);
     try {
-      show(await api('/api/v2/assessments', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ip, source, period, v1Id: $('#v1').value || null }) }));
+      show(await api('/api/v2/assessments', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ip, source, period, v1Id: $('#v1').value || null, sqlDirect: $('#sqlDirect').checked, sqlPort: Number($('#sqlPort').value) || 1433 }) }));
       loadPast();
     } catch (e) { showErr(`Assessment failed: ${e.message}`); setSteps(4); } finally { btn.disabled = false; btn.textContent = 'Run assessment'; }
   }
@@ -100,11 +100,13 @@
       : x.status === 'error' ? ['warn', `error: ${esc(x.error)}`]
         : [x.status === 'up' && x.coverage >= 0.95 ? 'up' : 'warn', `${x.status === 'up' ? 'UP' : 'DOWN'}${x.coverage != null ? `, coverage ${fmt(x.coverage * 100)} %` : ''}${x.metrics != null ? `, ${x.metrics} metrics` : ''}${x.longestGapSeconds ? `, longest gap ${Math.round(x.longestGapSeconds / 60)} min` : ''}${x.gaps && x.gaps.length ? `, gap ${Math.round(x.gaps[0].seconds / 60)} min` : ''}`]);
     const sqlc = s.sqlConnection || {};
-    const sqlText = sqlc.status === 'v1-result' ? `V1 result of ${esc(sqlc.server)}, ${sqlc.checks} checks, ${new Date(sqlc.checkedAt).toLocaleString('en-GB')}`
+    const sqlText = sqlc.status === 'direct' ? `checked now on ${esc(sqlc.server)} as ${esc(sqlc.user)}, ${sqlc.checks} results`
+      : sqlc.status === 'error' ? `failed: ${esc(sqlc.error)}`
+      : sqlc.status === 'v1-result' ? `V1 result of ${esc(sqlc.server)}, ${sqlc.checks} checks, ${new Date(sqlc.checkedAt).toLocaleString('en-GB')}`
       : sqlc.status === 'none' ? 'not used: point-in-time SQL parameters are NOT AVAILABLE' : esc(sqlc.detail || sqlc.status);
     const [wc, wt] = exp(s.windows_exporter), [sc, stx] = exp(s.sql_exporter);
     $('#sources').innerHTML = `<div class="srcs">
-      ${src(sqlc.status === 'none' ? 'warn' : 'up', 'SQL Server checks', sqlText)}
+      ${src(['none', 'error'].includes(sqlc.status) ? 'warn' : 'up', 'SQL Server checks', sqlText)}
       ${src(d.demo ? 'demo' : 'up', 'Prometheus', d.demo ? 'simulated data' : `${esc(d.target.sourceName || '')} ${esc(s.prometheus.url || '')}`)}
       ${src(wc, 'windows_exporter', wt)}
       ${src(sc, 'sql_exporter', stx)}
@@ -127,7 +129,7 @@
         <div class="tile t-na"><div class="n">${c.notApplicable}</div><div class="t">Not applicable</div></div>
         <div class="tile t-na"><div class="n">${c.applicable}</div><div class="t">Scored parameters</div></div>
       </div>`;
-    $('#overrides').innerHTML = (r.coverage < 0.6 ? `<div class="alert warn"><b>Low data coverage: the score is based on ${c.applicable} of ${c.parameters} parameters.</b> ${c.notAvailable} parameters have no data source${d.sources && d.sources.sqlConnection && d.sources.sqlConnection.status === 'none' ? '; choose a V1 SQL health check result to add the point-in-time SQL checks' : ''}. Read the grade together with the coverage.</div>` : '') + r.overrides.map((o) => `<div class="alert crit"><b>Critical override: ${esc(o.description)}</b> (grade capped at ${o.maxGrade}). ${esc(o.evidence)}</div>`).join('')
+    $('#overrides').innerHTML = (r.coverage < 0.6 ? `<div class="alert warn"><b>Low data coverage: the score is based on ${c.applicable} of ${c.parameters} parameters.</b> ${c.notAvailable} parameters have no data source${d.sources && d.sources.sqlConnection && d.sources.sqlConnection.status === 'none' ? '; tick "Run point-in-time SQL checks now" to add the SQL checks' : ''}. Read the grade together with the coverage.</div>` : '') + r.overrides.map((o) => `<div class="alert crit"><b>Critical override: ${esc(o.description)}</b> (grade capped at ${o.maxGrade}). ${esc(o.evidence)}</div>`).join('')
       + (r.adjustments.length ? `<div class="alert warn">Weight redistributed: ${r.adjustments.map((a) => `${esc(a.name)} (${a.weight} %, ${esc(a.reason)})`).join(', ')}.</div>` : '');
     renderCats();
     $('#coverage').innerHTML = `<tr><th>Category</th><th>Weight</th><th>Score</th><th>Pass</th><th>Warning</th><th>Critical</th><th>N/A</th><th>Not available</th><th>Insufficient / error</th><th>Coverage</th></tr>`

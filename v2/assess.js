@@ -7,6 +7,7 @@ const discovery = require('./prometheus/discovery');
 const { selector, seconds } = require('./prometheus/client');
 const { summarize, looksLikeCounter, rateSeries, daysToExhaustion } = require('./stats');
 const { score, statusFromStats } = require('./scoring');
+const { UNMEASURABLE } = require('./sqlchecks');
 
 const PERIODS = { '24h': 1, '3d': 3, '7d': 7, '14d': 14 };
 const ORDER = ['CRITICAL', 'WARNING', 'COLLECTION_ERROR', 'INSUFFICIENT_DATA', 'NOT_AVAILABLE', 'PASS', 'NOT_APPLICABLE'];
@@ -117,7 +118,7 @@ async function instant(client, e, sel) {
  * run({ client, cfg, weights, host, period, v1 }) -> snapshot
  * host: an entry of discovery.hosts(); v1: health.json of the latest V1 run of this server (or null)
  */
-async function run({ client, cfg, weights, host, period = '7d', v1 = null, now = Date.now() }) {
+async function run({ client, cfg, weights, host, period = '7d', v1 = null, sqlDirect = null, now = Date.now() }) {
   const days = Math.min(PERIODS[period] || 7, Number(cfg.prometheus.retentionDays) || 14);
   const step = seconds(cfg.prometheus.queryStep || '60s');
   const end = Math.floor(now / 1000 / step) * step, start = end - days * 86400;
@@ -148,7 +149,8 @@ async function run({ client, cfg, weights, host, period = '7d', v1 = null, now =
     }
   });
   await Promise.all(tasks);
-  const pit = fromV1(v1);
+  const direct = sqlDirect && Array.isArray(sqlDirect.results) ? sqlDirect.results : [];
+  const pit = [...fromV1(v1), ...direct];
   // merge per parameter: primary Prometheus result, then V1 point-in-time; worst status of what was measured
   const merged = [];
   const charts = {};
@@ -157,7 +159,11 @@ async function run({ client, cfg, weights, host, period = '7d', v1 = null, now =
       const prom = results.filter((r) => r.category === cid && r.parameter === pid);
       const sql = pit.filter((r) => r.category === cid && r.parameter === pid);
       const parts = [...prom, ...sql];
-      if (!parts.length) continue;
+      if (!parts.length) {
+        const why = UNMEASURABLE[`${cid}/${pid}`];
+        if (why) merged.push({ category: cid, parameter: pid, status: 'NOT_AVAILABLE', kind: 'none', source: 'none', evidence: why });
+        continue;
+      }
       const measured = parts.filter((p) => !['NOT_AVAILABLE', 'NOT_APPLICABLE'].includes(p.status));
       const status = measured.length ? worst(measured.map((p) => p.status)) : parts.some((p) => p.status === 'NOT_APPLICABLE') ? 'NOT_APPLICABLE' : 'NOT_AVAILABLE';
       const main = prom.find((p) => !p.secondary && p.chart) || prom[0] || sql[0];
@@ -176,7 +182,8 @@ async function run({ client, cfg, weights, host, period = '7d', v1 = null, now =
     target: { label: host.app || host.ip, ip: host.ip, source: host.source, sourceName: host.sourceName || '', dbname: host.dbname, ops: host.ops, mapping: { windows_exporter: host.windows[0] || null, sql_exporter: host.sql[0] || null } },
     period: { id: period, days, start, end, step, timezone: cfg.timezone },
     sources: { ...sources, prometheus: { status: 'connected', url: client.options.baseUrl },
-      sqlConnection: v1 ? { status: 'v1-result', checkedAt: v1.generatedAt, server: v1.serverName || v1.host, checks: (v1.checks || []).length } : { status: 'none' } },
+      sqlConnection: sqlDirect ? (sqlDirect.error ? { status: 'error', error: sqlDirect.error } : { status: 'direct', checkedAt: sqlDirect.checkedAt, server: sqlDirect.server, user: sqlDirect.user, checks: direct.length + (v1 ? (v1.checks || []).length : 0) })
+        : v1 ? { status: 'v1-result', checkedAt: v1.generatedAt, server: v1.serverName || v1.host, checks: (v1.checks || []).length } : { status: 'none' } },
     metricsResolved: resolved.map((e) => ({ category: e.category, parameter: e.parameter, exporter: e.exporter, available: e.available, missing: e.missing })),
     result, charts,
   };

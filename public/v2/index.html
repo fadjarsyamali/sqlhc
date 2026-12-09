@@ -28,9 +28,11 @@
         <div class="seg" id="period">
           <button data-p="24h">24 hours</button><button data-p="3d">3 days</button><button data-p="7d" class="on">7 days</button><button data-p="14d">14 days</button>
         </div>
-        <label for="v1" style="margin-top:1rem">Point-in-time SQL checks</label>
-        <select id="v1"><option value="">None (Prometheus history only)</option></select>
-        <div class="hint">Uses a saved SQLHC V1 health check result of this server. Run one in <a href="/sqlhc/v1">V1</a> first for full coverage.</div>
+        <label style="margin-top:1rem"><input type="checkbox" id="sqlDirect" checked> Run point-in-time SQL checks now</label>
+        <div class="hint">Read-only checks on the server with the SQL user from the server's credential file (as V1). Port <input id="sqlPort" type="number" value="1433" min="1" max="65535" style="width:5.5rem"></div>
+        <label for="v1" style="margin-top:.6rem">Saved V1 result (optional)</label>
+        <select id="v1"><option value="">None: run the light V1 checks now</option></select>
+        <div class="hint">A saved V1 result is used instead of running the V1 checks again (heavy checks only come from a saved result).</div>
       </div>
       <div class="field run"><button id="run" class="btn">Run assessment</button>
         <button id="demo" class="btn-sec" style="margin-top:.5rem">Show demo</button>
@@ -63,6 +65,6 @@
     </div>
   </dialog>
   <script src="/vendor/chart.umd.js"></script>
-  <script src="/v2/v2.js?v=0.3.0"></script>
+  <script src="/v2/v2.js?v=0.4.0"></script>
 </body>
 </html>

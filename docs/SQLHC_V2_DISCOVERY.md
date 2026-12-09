@@ -149,3 +149,15 @@ Not built yet: metric registry (needs the real metric names), target mapping scr
 ## Several Prometheus servers (2026-12-09)
 
 Each Prometheus watches different servers. `config/v2.json` takes `prometheusSources` (array of `{ id, name, enabled, baseUrl, authType, username, password, bearerToken, tlsVerify, caCertPath, timeoutMs, retentionDays, queryStep, maxConcurrency }`); the old single `prometheus` block still works as source `default`. Discovery merges the targets of every enabled source and tags each host with its source; an unreachable source is reported (`sourceErrors`) and the others keep working. Assessments query only the source that watches the chosen host; the snapshot records the source. Example: `config/v2.example.json`.
+
+## Point-in-time SQL checks in V2 (v2/sqlchecks.js)
+
+An assessment now connects to the SQL Server itself (option "Run point-in-time SQL checks now", on by default).
+The SQL user comes from config/credentials.json on the server, exactly as in V1, and never reaches the browser.
+It runs the light V1 checks (unless a saved V1 result is chosen) plus about 80 read-only V2 checks:
+instance settings, database options, orphaned users, untrusted constraints, heaps, duplicate indexes, statistics,
+backup history (destination, compression, frequency, duration, damage), Agent jobs, alerts and operators,
+security (sysadmin, sa, password policy, audit, permissions) and HA (AG, listener, WSFC, log shipping, mirroring).
+Only SELECT statements and DBCC TRACESTATUS are used. A failed query gives COLLECTION_ERROR, never PASS.
+Parameters that nothing can measure here (event log, antivirus exclusions, RPO/RTO targets, ...) are still
+NOT AVAILABLE but show the reason. MAXDOP, cost threshold and tempdb files are now also judged from Prometheus.

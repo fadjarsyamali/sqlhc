@@ -4,6 +4,7 @@ const express = require('express');
 const v2config = require('./config');
 const { createClient, PromError, seconds } = require('./prometheus/client');
 const discovery = require('./prometheus/discovery');
+const sqlchecks = require('./sqlchecks');
 
 const PERIODS = { '24h': 1, '3d': 3, '7d': 7, '14d': 14 };
 
@@ -180,6 +181,35 @@ module.exports = function v2Routes({ ApiError, log = () => {} }) {
     res.json({ results: nodes.slice(0, 50) });
   }));
 
+  // Point-in-time SQL checks run by V2 itself: SQL users from config/credentials.json (server-side only, as V1),
+  // the light V1 checks (unless a V1 result was chosen) and the V2 read-only checks. Never throws: a failure is reported.
+  async function directSql(ip, port, withV1) {
+    const creds = require('../lib/creds'), sqlMod = require('../lib/sql'), sqlHealth = require('../lib/sqlhealth');
+    try {
+      const c = creds.load(ip);
+      if (!c.sql.length) return { error: 'No SQL user in the credential file for this server.' };
+      let info = null, cand = null, lastErr = null;
+      for (const u of c.sql) {
+        try { info = await sqlMod.getServerInfo({ host: ip, port, user: u.user, password: u.password }); cand = u; break; } catch (e) { lastErr = e; if (e.code !== 'SQL_AUTH') break; }
+      }
+      if (!info) return { error: `SQL login failed: ${lastErr ? lastErr.message : 'no user accepted'}` };
+      let v1 = null;
+      if (withV1) {
+        const light = sqlHealth.catalog(info).filter((x) => !x.heavy).map((x) => x.id);
+        v1 = (await sqlHealth.run({ host: ip, port, user: cand.user, password: cand.password, info, selected: light })).health;
+      }
+      const pool = sqlMod.newPool({ host: ip, port, user: cand.user, password: cand.password, requestTimeout: 120000, appName: 'SQLHealthCheck-V2' });
+      await pool.connect();
+      try {
+        const results = await sqlchecks.run({ q: async (t) => (await pool.request().query(t)).recordset, info });
+        log(`v2 direct SQL ${ip}: ${results.length} results as ${cand.user}`);
+        return { results, v1, server: info.serverName, user: cand.user, checkedAt: new Date().toISOString() };
+      } finally { pool.close().catch(() => {}); }
+    } catch (e) {
+      return { error: String(e.message || e).slice(0, 300) };
+    }
+  }
+
   router.post('/assessments', wrap(async (req, res) => {
     const { cfg, error } = state();
     if (error) throw new ApiError(400, 'V2_CONFIG', error);
@@ -195,10 +225,18 @@ module.exports = function v2Routes({ ApiError, log = () => {} }) {
       v1 = v1.health || v1;
     }
     const runKey = `${host.source}|${ip}`;
+    const wantSql = b.sqlDirect !== false;
+    const sqlPort = Number(b.sqlPort) || 1433;
+    if (sqlPort < 1 || sqlPort > 65535) throw new ApiError(400, 'BAD_INPUT', 'sqlPort must be between 1 and 65535.');
     if (running.has(runKey)) throw new ApiError(409, 'BUSY', 'An assessment of this server is already running.');
     running.add(runKey);
     try {
-      const snap = await assess.run({ client: clientOf(cfg, host.source), cfg: { ...cfg, prometheus: sourceOf(cfg, host.source) }, weights, host, period, v1 });
+      let sqlDirect = null;
+      if (wantSql) {
+        sqlDirect = await directSql(ip, sqlPort, !v1);
+        if (sqlDirect.v1) v1 = sqlDirect.v1;
+      }
+      const snap = await assess.run({ client: clientOf(cfg, host.source), cfg: { ...cfg, prometheus: sourceOf(cfg, host.source) }, weights, host, period, v1, sqlDirect });
       store.save(snap);
       log(`v2 assessment ${snap.id}: ${snap.result.rawScore} ${snap.result.finalGrade && snap.result.finalGrade.grade} in ${snap.durationMs} ms`);
       res.json(snap);
