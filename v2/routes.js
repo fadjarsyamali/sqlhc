@@ -92,6 +92,16 @@ module.exports = function v2Routes({ ApiError, log = () => {} }) {
     try { res.json({ period, requested: { start, end }, ...(await discovery.coverage(clientOf(cfg), { job, instance }, start, end, step)) }); } catch (e) { throw toApi(e); }
   }));
 
+  // DEMO assessment (simulated data, analysed with the real stats and scoring code) while Prometheus is unreachable.
+  const demo = require('./demo');
+  router.get('/demo/assessment', wrap(async (req, res) => {
+    const period = String(req.query.period || '7d');
+    if (!(period in demo.PERIODS)) throw new ApiError(400, 'BAD_INPUT', 'period must be 24h, 3d, 7d or 14d.');
+    const { cfg } = state();
+    const { weights, validation } = v2config.loadWeights(cfg);
+    res.set('Cache-Control', 'no-store').json({ ...demo.assessment({ period, weights }), weightsValidation: validation });
+  }));
+
   log('v2 routes mounted at /api/v2');
   return router;
 };

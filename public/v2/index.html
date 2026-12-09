@@ -3,20 +3,57 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="/assets/sql-logo.svg"><title>SQLHC V2: Enterprise Health Assessment</title>
-  <style>
-    :root { color-scheme: light dark; } body { margin: 0; font: 16px/1.5 "Segoe UI", system-ui, sans-serif; background: light-dark(#f6f8fb, #0f1419); color: light-dark(#14202e, #e6edf5); }
-    main { width: min(48rem, 100% - 2rem); margin: 4rem auto; } a { color: #0b63ce; }
-    .box { padding: 1.4rem; border: 1px solid light-dark(#dde3ea, #2a3644); border-left: 5px solid #e8590c; border-radius: .8rem; background: light-dark(#fff, #18202a); }
-  </style>
+  <link rel="stylesheet" href="/v2/v2.css?v=0.1.0">
 </head>
 <body>
+  <div class="demo-bar">DEMO MOCKUP: simulated Prometheus data (firewall to Prometheus not open yet). Scores are computed by the real V2 engine; metric names are examples.</div>
+  <header class="top">
+    <a href="/" class="back">← Versions</a>
+    <img src="/assets/sql-logo.svg" alt="" class="logo">
+    <div><h1>SQLHC V2</h1><p class="sub">Enterprise SQL Server Health Assessment: Prometheus history + point-in-time checks</p></div>
+  </header>
   <main>
-    <p><a href="/">← Back to version selection</a></p>
-    <h1>SQLHC V2: Enterprise Health Assessment</h1>
-    <div class="box">
-      <p><strong>Not available yet.</strong> V2 is being built in phases. The Prometheus connection, metric discovery and the assessment will appear here as each phase is finished and tested.</p>
-      <p>Use <a href="/sqlhc/v1">SQLHC V1</a> for health checks in the meantime.</p>
-    </div>
+    <ol class="steps" id="steps">
+      <li class="done">Target</li><li class="done">Data sources</li><li class="cur">Period</li><li>Checks</li><li>Run</li><li>Review</li><li class="off" title="Disabled in demo">Publish</li>
+    </ol>
+
+    <section class="panel setup">
+      <div class="field"><label>Target</label>
+        <select id="target"><option>BIFAST HA (demo): SAPPDCBIFAST1</option></select>
+        <div class="map" id="map"></div>
+      </div>
+      <div class="field"><label>Historical period</label>
+        <div class="seg" id="period">
+          <button data-p="24h">24 hours</button><button data-p="3d">3 days</button><button data-p="7d" class="on">7 days</button><button data-p="14d">14 days</button>
+        </div>
+        <div class="hint">Range is capped at the Prometheus retention (14 days).</div>
+      </div>
+      <div class="field run"><button id="run" class="btn">Run assessment</button><div class="hint" id="runinfo"></div></div>
+    </section>
+
+    <section class="panel" id="sources"></section>
+    <div id="weightsWarn"></div>
+    <section id="overview" class="overview"></section>
+    <div id="overrides"></div>
+    <h2 class="h2">Categories</h2>
+    <section id="cats" class="cats"></section>
+    <h2 class="h2">Data coverage</h2>
+    <section class="panel"><table class="tbl" id="coverage"></table></section>
+    <section class="panel actions">
+      <button class="btn-sec" disabled title="Disabled in demo">Export Word</button>
+      <button class="btn-sec" disabled title="Disabled in demo">Publish to Confluence</button>
+      <span class="hint">Export and publishing are switched off for demo data.</span>
+    </section>
   </main>
+
+  <dialog id="dlg" class="dlg">
+    <div class="dlg-head"><h3 id="dlgTitle"></h3><button id="dlgClose" class="x" aria-label="Close">×</button></div>
+    <div class="dlg-body">
+      <div class="chartbox"><canvas id="chart"></canvas></div>
+      <div id="dlgStats"></div>
+    </div>
+  </dialog>
+  <script src="/vendor/chart.umd.js"></script>
+  <script src="/v2/v2.js?v=0.1.0"></script>
 </body>
 </html>
