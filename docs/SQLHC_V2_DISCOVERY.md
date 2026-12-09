@@ -130,3 +130,9 @@ Not built yet: metric registry (needs the real metric names), target mapping scr
 - Pairing by IP gives about 180 SQL Server hosts; a few have windows_exporter only.
 - Implemented: `parseJob()`, `kindOfJob()` for this convention (mysql/postgres exporters are not mistaken for sql_exporter), `hosts()` pairing, `GET /api/v2/prometheus/hosts`.
 - The file sent as `label/__name__/values` holds table names, Windows service names and exporter names, not metric names (no `windows_*` or `mssql_*` metric). It is the value list of another label. Metric names are still needed.
+
+## Metric registry (from the real metric names, 2026-12-09)
+
+- windows_exporter: standard collectors cpu, cs, logical_disk, physical_disk, memory, net, os, service, system, textfile (220 names).
+- sql_exporter: a custom collector set of this installation (about 50 SQL Server metrics, for example `mssql_page_life_expectancy_seconds`, `mssql_ldf_percent_used`, `blocking_count`, `mssql_deadlocks`, `mssql_alwayson_availability_group_*`, `mssql_logshipping_*`, `mssql_job_status`, `count_databases_not_online`). Not the community mssql_exporter set: there are no wait statistics, compilations, memory grants or buffer cache metrics, so those stay point-in-time SQL checks.
+- `v2/registry.js` maps 35 entries to weighted parameters; `test/v2/fixtures/metric-names.json` holds the reported names and a test checks every required metric exists. Entries marked `verify` need one sample of their labels and units before thresholds can be trusted.

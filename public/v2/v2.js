@@ -133,7 +133,7 @@
         <div><span>Coverage</span><b>${fmt(s.coverage * 100)} %</b></div><div><span>Trend / day</span><b>${fmt(s.trendPerDay, 2)}${u}</b></div>
       </div>${band && band.windows.length ? `<div class="hint">Longest periods beyond threshold: ${band.windows.map((w) => `${dt(w.start)} to ${dt(w.end)} (${Math.round(w.seconds / 60)} min)`).join('; ')}</div>` : ''}`;
     }).join('') + `<p class="hint" style="margin-top:1rem">Thresholds: warning ${res.thresholds.warn}${u}, critical ${res.thresholds.crit}${u} (${esc(res.thresholds.direction)}). Status rule: beyond a threshold for at least 5 % of samples or one period of 30 minutes or more. ${esc(res.note)}</p>
-      <div class="hint">Example query (${esc(res.source)}); real metric names come from discovery:</div><code class="q">${esc(res.promql)}</code>`;
+      <div class="hint">Query (${esc(res.source)}), using metric names found on the production Prometheus${res.verify ? '; labels and units of this custom sql_exporter metric still to be confirmed' : ''}:</div><code class="q">${esc(res.promql)}</code>`;
     $('#dlg').showModal();
   }
 

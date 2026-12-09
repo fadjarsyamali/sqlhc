@@ -5,6 +5,8 @@
 // Everything this module returns is marked demo: true. Metric names are EXAMPLES, not discovered names.
 const { summarize, daysToExhaustion } = require('./stats');
 const { score, statusFromStats } = require('./scoring');
+const registry = require('./registry');
+const { selector } = require('./prometheus/client');
 
 function rng(seed) { let a = seed >>> 0; return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const TZ = 7 * 3600; // WIB
@@ -53,7 +55,7 @@ function defs(end, days) {
       series: [['D: (data)', (t) => clamp(0.3 + 1.6 * biz(t) + n(0.5), 0, 100)]] },
     { cat: 'os', param: 'network', title: 'Network throughput', unit: 'Mbit/s', warn: 700, crit: 900, source: 'windows_exporter',
       promql: 'sum(rate(windows_net_bytes_total[5m])) * 8 / 1e6',
-      series: [['All interfaces', (t) => clamp(60 + 240 * biz(t) + n(30), 0, 1e5)]] },
+      series: [['Ethernet0 (1 Gbit/s)', (t) => clamp(6 + 24 * biz(t) + n(3), 0, 100)]] },
     { cat: 'instance', param: 'sql_memory', title: 'SQL Server total vs target memory', unit: '%', warn: 90, crit: 80, lower: true, source: 'sql_exporter',
       promql: 'mssql_total_server_memory_kb / mssql_target_server_memory_kb * 100', note: 'SQL Server process memory (not Windows available memory)',
       series: [['Total / target', (t) => clamp(99 + n(0.8), 0, 100)]] },
@@ -75,13 +77,13 @@ function defs(end, days) {
       promql: 'rate(mssql_sql_compilations_total[5m]) / rate(mssql_batch_requests_total[5m]) * 100',
       series: [['Compilations', (t) => clamp(7 + 5 * biz(t) + n(2), 0, 100)]] },
     { cat: 'database', param: 'log_usage', title: 'Transaction log used (worst database)', unit: '%', warn: 80, crit: 90, source: 'sql_exporter',
-      promql: 'max by (database) (mssql_log_used_percent)', note: 'BIFAST grows during the 23:00 batch',
-      series: [['BIFAST', (t) => { const { h } = local(t); return clamp(h >= 23 || h < 0.8 ? 83 + n(4) : 25 + 30 * biz(t) + n(5), 0, 100); }],
+      promql: 'max by (database) (mssql_log_used_percent)', note: 'SALESDB grows during the 23:00 batch',
+      series: [['SALESDB', (t) => { const { h } = local(t); return clamp(h >= 23 || h < 0.8 ? 83 + n(4) : 25 + 30 * biz(t) + n(5), 0, 100); }],
         ['AUDIT', (t) => clamp(18 + 15 * biz(t) + n(4), 0, 100)]] },
     { cat: 'ha', param: 'log_send_queue', title: 'AG log send queue', unit: 'MB', warn: 100, crit: 500, source: 'sql_exporter',
-      promql: 'max(mssql_hadr_log_send_queue_kb) / 1024', series: [['Send queue', (t) => clamp(2 + 18 * biz(t) + n(4), 0, 1e6)]] },
+      promql: 'x', series: [['Send queue', (t) => 1024 * clamp(2 + 18 * biz(t) + n(4), 0, 1e6)]] },
     { cat: 'ha', param: 'redo_queue', title: 'AG redo queue', unit: 'MB', warn: 100, crit: 500, source: 'sql_exporter',
-      promql: 'max(mssql_hadr_redo_queue_kb) / 1024', series: [['Redo queue', (t) => clamp((inWindow(t, 2, 10, 11.5, end) ? 140 : 3 + 25 * biz(t)) + n(5), 0, 1e6)]] },
+      promql: 'x', series: [['Redo queue', (t) => 1024 * clamp((inWindow(t, 2, 10, 11.5, end) ? 140 : 3 + 25 * biz(t)) + n(5), 0, 1e6)]] },
   ];
 }
 
@@ -118,14 +120,17 @@ const PIT = [
   ['database', 'auto_shrink', 'PASS', 'sql', 'Auto shrink off for all databases.'],
   ['database', 'auto_close', 'PASS', 'sql', 'Auto close off for all databases.'],
   ['database', 'page_verify', 'PASS', 'sql', 'CHECKSUM on all databases.'],
-  ['database', 'checkdb', 'WARNING', 'sql', 'BIFAST and AUDIT: last good CHECKDB more than 30 days ago.'],
-  ['database', 'vlf', 'WARNING', 'sql', 'BIFAST log has 3,412 VLFs.'],
+  ['database', 'checkdb', 'WARNING', 'sql', 'SALESDB and AUDIT: last good CHECKDB more than 30 days ago.'],
+  ['database', 'vlf', 'WARNING', 'sql', 'SALESDB log has 3,412 VLFs.'],
   ['database', 'db_owner', 'PASS', 'sql', 'All databases owned by sa.'],
   ['database', 'orphaned_users', 'WARNING', 'sql', '2 orphaned users in AUDIT.'],
   ['database', 'recovery_status', 'PASS', 'sql', 'No database in RECOVERY_PENDING or SUSPECT.'],
   ['database', 'encryption', 'NOT_APPLICABLE', 'sql', 'TDE not required for this environment.'],
-  ['performance', 'cpu_queries', 'WARNING', 'sql', 'Top query uses 31 % of CPU since restart (BIFAST.dbo.usp_GetTrx).'],
+  ['performance', 'cpu_queries', 'WARNING', 'sql', 'Top query uses 31 % of CPU since restart (SALESDB.dbo.usp_GetTrx).'],
   ['performance', 'plan_cache', 'WARNING', 'sql', 'Single-use plans 2.1 GB (38 % of plan cache).'],
+  ['performance', 'waits', 'PASS', 'sql', 'Top waits since restart: CXPACKET 18 %, PAGEIOLATCH_SH 11 %, WRITELOG 7 % (sys.dm_os_wait_stats, benign waits excluded).'],
+  ['performance', 'memory_grants', 'PASS', 'sql', 'No pending memory grants (sys.dm_exec_query_memory_grants).'],
+  ['performance', 'compilations', 'PASS', 'sql', 'Compilations 9 per 100 batch requests (sys.dm_os_performance_counters).'],
   ['performance', 'query_store', 'PASS', 'sql', 'Query Store READ_WRITE on all user databases.'],
   ['performance', 'parallelism', 'PASS', 'sql', 'CXPACKET 18 % of waits, within expectations.'],
   ['index', 'fragmentation', 'NOT_AVAILABLE', 'sql', 'Heavy check not selected (opt-in).'],
@@ -134,7 +139,7 @@ const PIT = [
   ['index', 'stats_age', 'WARNING', 'sql', '41 statistics on large tables not updated for 30 days.'],
   ['index', 'heaps', 'PASS', 'sql', 'No large heap tables.'],
   ['backup', 'full_backup', 'PASS', 'sql', 'Full backups within 7 days for all databases (msdb history).'],
-  ['backup', 'log_backup', 'WARNING', 'sql', 'BIFAST: last log backup 26 hours ago.'],
+  ['backup', 'log_backup', 'WARNING', 'sql', 'SALESDB: last log backup 26 hours ago.'],
   ['backup', 'compression', 'PASS', 'sql', 'All backups compressed.'],
   ['backup', 'backup_destination', 'PASS', 'sql', 'Backups go to \\\\nas01\\sqlbackup (not a local disk).'],
   ['backup', 'restore_test', 'NOT_AVAILABLE', 'none', 'No restore-test evidence source configured.'],
@@ -142,7 +147,7 @@ const PIT = [
   ['backup', 'rto', 'NOT_AVAILABLE', 'none', 'No RTO target defined for this server.'],
   ['agent', 'failed_jobs', 'WARNING', 'sql', '2 jobs failed in the last 7 days (syspolicy_purge_history, DBA - Cleanup).'],
   ['agent', 'disabled_jobs', 'PASS', 'sql', 'No disabled maintenance job.'],
-  ['agent', 'checkdb_job', 'WARNING', 'sql', 'No CHECKDB job scheduled for BIFAST and AUDIT.'],
+  ['agent', 'checkdb_job', 'WARNING', 'sql', 'No CHECKDB job scheduled for SALESDB and AUDIT.'],
   ['agent', 'backup_jobs', 'PASS', 'sql', 'Full, diff and log backup jobs scheduled.'],
   ['agent', 'operators', 'WARNING', 'sql', 'No operator defined.'],
   ['security', 'sysadmin', 'WARNING', 'sql', '7 sysadmin members (3 individual accounts).'],
@@ -150,11 +155,11 @@ const PIT = [
   ['security', 'password_policy', 'WARNING', 'sql', '4 SQL logins without CHECK_POLICY.'],
   ['security', 'tls', 'NOT_AVAILABLE', 'none', 'Forced encryption and certificate cannot be read with the current permissions.'],
   ['security', 'tde', 'NOT_APPLICABLE', 'sql', 'TDE not required for this environment.'],
-  ['ha', 'ag', 'PASS', 'sql', 'AGBIFAST: 4 replicas, primary SAPPDCBIFAST1.'],
+  ['ha', 'ag', 'PASS', 'sql', 'AGSALES: 4 replicas, primary DEMOSQL01.'],
   ['ha', 'sync_state', 'PASS', 'sql', 'Synchronous secondaries SYNCHRONIZED; DR replica SYNCHRONIZING (asynchronous).'],
   ['ha', 'sync_health', 'PASS', 'sql', 'All replicas HEALTHY.'],
   ['ha', 'failover_mode', 'PASS', 'sql', 'Automatic failover between the two synchronous replicas.'],
-  ['ha', 'listener', 'PASS', 'sql', 'Listener AGBIFAST-LSN on port 1433.'],
+  ['ha', 'listener', 'PASS', 'sql', 'Listener AGSALES-LSN on port 1433.'],
   ['ha', 'log_shipping', 'NOT_APPLICABLE', 'sql', 'Log shipping not used.'],
   ['ha', 'log_shipping_latency', 'NOT_APPLICABLE', 'sql', 'Log shipping not used.'],
   ['ha', 'mirroring', 'NOT_APPLICABLE', 'sql', 'Database mirroring not used.'],
@@ -162,6 +167,7 @@ const PIT = [
 ];
 
 const PERIODS = { '24h': 1, '3d': 3, '7d': 7, '14d': 14 };
+const DEMO_JOBS = { windows_exporter: { job: '10.0.0.10-windows_exporter-DemoApp', instance: '10.0.0.10' }, sql_exporter: { job: '10.0.0.10-sql_exporter-DemoApp', instance: '10.0.0.10' } };
 
 function downsample(values, max, lower) {
   if (values.length <= max) return values;
@@ -180,7 +186,13 @@ function assessment({ period = '7d', weights }) {
   // a 50-minute scrape gap of sql_exporter 3 days ago (exporter restart)
   const sqlGap = (t) => t > end - 3 * 86400 && t < end - 3 * 86400 + 3000;
   const results = [], charts = {};
-  for (const d of defs(end, days)) {
+  const reg = registry.ENTRIES.filter((e) => !e.secondary && e.mode == null);
+  const sel = { windows_exporter: selector({ job: DEMO_JOBS.windows_exporter.job, instance: DEMO_JOBS.windows_exporter.instance }), sql_exporter: selector({ job: DEMO_JOBS.sql_exporter.job, instance: DEMO_JOBS.sql_exporter.instance }) };
+  const list = defs(end, days).map((d) => {
+    const e = reg.find((x) => x.category === d.cat && x.parameter === d.param);
+    return e && { ...d, title: e.title, unit: e.unit, warn: e.warn, crit: e.crit, lower: !!e.lowerIsWorse, source: e.exporter, promql: registry.render(e.promql, sel[e.exporter]), note: e.note || d.note, verify: !!e.verify, metrics: e.requires };
+  }).filter(Boolean);
+  for (const d of list) {
     const series = d.series.map(([name, gen]) => {
       const values = [];
       for (let t = start; t <= end; t += step) if (!(d.source === 'sql_exporter' && sqlGap(t))) values.push([t, Math.round(gen(t) * 100) / 100]);
@@ -199,11 +211,11 @@ function assessment({ period = '7d', weights }) {
     const u = d.unit ? ` ${d.unit}` : '';
     const f = (v) => (v == null ? '-' : Math.round(v * 10) / 10);
     const band = s.crit && s.crit.samples ? `${f(s.crit.percent)} % of the time beyond the critical threshold (${d.crit}${u}), longest ${Math.round(s.crit.longestSeconds / 60)} min`
-      : s.warn && s.warn.samples ? `${f(s.warn.percent)} % of the time beyond the warning threshold (${d.warn}${u}), longest ${Math.round(s.warn.longestSeconds / 60)} min` : 'never beyond the thresholds';
+      : s.warn && s.warn.samples ? `${f(s.warn.percent)} % of the time beyond the warning threshold (${d.warn}${u}), longest ${Math.round(s.warn.longestSeconds / 60)} min` : d.warn == null && d.crit == null ? 'no fixed threshold (reported for review)' : 'never beyond the thresholds';
     results.push({
       category: d.cat, parameter: d.param, status: worst.st, source: `prometheus:${d.source}`, kind: 'historical', flags,
       title: d.title, unit: d.unit, thresholds: { warn: d.warn, crit: d.crit, direction: d.lower ? 'lower is worse' : 'higher is worse' },
-      promql: d.promql, note: d.note || '',
+      promql: d.promql, note: d.note || '', verify: d.verify, metrics: d.metrics,
       stats: Object.fromEntries(series.map((x) => [x.name, { ...x.stats, warn: x.stats.warn && { ...x.stats.warn, windows: x.stats.warn.windows.slice(0, 3) }, crit: x.stats.crit && { ...x.stats.crit, windows: x.stats.crit.windows.slice(0, 3) } }])),
       evidence: `${worst.s.name}: avg ${f(s.avg)}${u}, p95 ${f(s.p95)}${u}, ${d.lower ? 'min' : 'max'} ${f(d.lower ? s.min : s.max)}${u}; ${band}; coverage ${f(s.coverage * 100)} %.${extra}`,
     });
@@ -215,8 +227,8 @@ function assessment({ period = '7d', weights }) {
   const scored = score(results, weights);
   return {
     demo: true,
-    target: { label: 'BIFAST HA (demo)', windowsHost: 'SAPPDCBIFAST1', sqlInstance: 'SAPPDCBIFAST1\\MSSQLSERVER', environment: 'Production',
-      mapping: { windows_exporter: { job: 'windows', instance: '172.18.140.148:9182' }, sql_exporter: { job: 'mssql', instance: '172.18.140.148:9399' } } },
+    target: { label: 'DemoApp (demo)', windowsHost: 'DEMOSQL01', sqlInstance: 'DEMOSQL01\\MSSQLSERVER', environment: 'Production',
+      mapping: DEMO_JOBS },
     period: { id: period, days, start, end, step, timezone: 'Asia/Jakarta' },
     sources: {
       sqlConnection: { status: 'connected', detail: 'Read-only login, SQL Server 2019 (demo)' },
