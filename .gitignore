@@ -26,3 +26,5 @@ desktop.ini
 
 # Git bundle untuk dipindah ke PC kantor
 *.bundle
+config/v2.json
+data/v2/

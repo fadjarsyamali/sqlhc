@@ -5,7 +5,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "start:lan": "set HOST=0.0.0.0&& node server.js"
+    "start:lan": "set HOST=0.0.0.0&& node server.js",
+    "test": "node --test test/*.test.js test/v2/*.test.js"
   },
   "engines": {
     "node": ">=18"

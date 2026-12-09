@@ -93,6 +93,8 @@ app.get(['/sqlhc', '/sqlhc/'], (req, res) => res.redirect('/'));
 app.get(['/sqlhc/v1', '/sqlhc/v1/'], page('index.html'));
 app.get(['/sqlhc/v2', '/sqlhc/v2/'], page('v2/index.html'));
 app.use('/sqlhc/assets', express.static(path.join(__dirname, 'assets'), { etag: false, lastModified: false, index: false, setHeaders: noStore }));
+// SQLHC V2 API (separate module, see v2/ and docs/SQLHC_V2_DISCOVERY.md)
+app.use('/api/v2', require('./v2/routes')({ ApiError }));
 app.use(express.static(path.join(__dirname, 'public'), { etag: false, lastModified: false, setHeaders: (res) => res.set('Cache-Control', 'no-store') }));
 
 app.get('/vendor/chart.umd.js', (req, res) => {

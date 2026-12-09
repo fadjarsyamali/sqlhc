@@ -1,0 +1,62 @@
+{
+  "categories": {
+    "os": { "name": "OS Health", "weight": 12, "parameters": {
+      "cpu": ["CPU", 12], "memory": ["Memory", 12], "pagefile": ["Page File", 5], "disk_capacity": ["Disk Capacity", 10],
+      "disk_latency": ["Disk Latency", 15], "disk_iops": ["Disk IOPS", 5], "disk_throughput": ["Disk Throughput", 5], "disk_queue": ["Disk Queue", 10],
+      "network": ["Network", 5], "event_log": ["Windows Event Log", 8], "services": ["Windows Services", 5], "os_version": ["OS Version", 3],
+      "uptime": ["Uptime", 2], "av_exclusion": ["Antivirus Exclusion", 3], "storage_config": ["Storage Configuration", 5] } },
+    "instance": { "name": "SQL Server Instance", "weight": 12, "parameters": {
+      "sql_version": ["SQL Version", 8], "patch_level": ["Patch Level", 8], "service_status": ["Service Status", 8], "sql_memory": ["SQL Memory", 12],
+      "maxdop": ["MAXDOP", 8], "ctfp": ["Cost Threshold for Parallelism", 7], "adhoc": ["Optimize for Ad Hoc", 3], "priority_boost": ["Priority Boost", 3],
+      "backup_compression": ["Backup Compression", 3], "ifi": ["Instant File Initialization", 7], "lpim": ["Lock Pages in Memory", 5], "tempdb": ["TempDB", 10],
+      "default_paths": ["Default Paths", 4], "trace_flags": ["Trace Flags", 3], "collation": ["Collation", 2], "max_worker_threads": ["Max Worker Threads", 3],
+      "database_mail": ["Database Mail", 3], "agent_service": ["SQL Agent Service", 3] } },
+    "database": { "name": "Database Health", "weight": 14, "parameters": {
+      "db_status": ["Database Status", 12], "recovery_model": ["Recovery Model", 5], "compat_level": ["Compatibility Level", 3], "db_size": ["Database Size", 5],
+      "file_growth": ["File Growth", 8], "growth_type": ["Growth Type", 4], "auto_shrink": ["Auto Shrink", 4], "auto_close": ["Auto Close", 3],
+      "page_verify": ["Page Verify / CHECKSUM", 8], "checkdb": ["DBCC CHECKDB", 15], "vlf": ["VLF", 5], "log_usage": ["Log Usage", 8],
+      "db_owner": ["Database Owner", 3], "orphaned_users": ["Orphaned Users", 3], "untrusted_constraints": ["Untrusted Constraints", 3],
+      "recovery_status": ["Recovery Status", 7], "encryption": ["Encryption", 4], "file_location": ["File Location", 3] } },
+    "performance": { "name": "Performance", "weight": 18, "parameters": {
+      "waits": ["Wait Statistics", 12], "cpu_queries": ["CPU-intensive Queries", 10], "logical_reads": ["Logical Reads", 8], "physical_reads": ["Physical Reads", 6],
+      "logical_writes": ["Logical Writes", 5], "query_duration": ["Query Duration", 8], "blocking": ["Blocking", 10], "deadlocks": ["Deadlocks", 8],
+      "memory_grants": ["Memory Grants", 5], "memory_pressure": ["Memory Pressure", 5], "plan_cache": ["Plan Cache", 3], "plan_analysis": ["Query Plan Analysis", 5],
+      "param_sniffing": ["Parameter Sniffing", 3], "parallelism": ["Parallelism", 4], "compilations": ["Compilation / Recompilation", 2], "query_store": ["Query Store", 3],
+      "expensive_queries": ["Expensive Queries", 6], "connections": ["Connection Management", 2] } },
+    "index": { "name": "Index & Statistics", "weight": 10, "parameters": {
+      "fragmentation": ["Fragmentation", 12], "page_count": ["Page Count", 5], "missing_index": ["Missing Index", 12], "unused_index": ["Unused Index", 8],
+      "duplicate_index": ["Duplicate Index", 8], "overlapping_index": ["Overlapping Index", 6], "heaps": ["Heap Tables", 5], "index_usage": ["Index Usage", 12],
+      "stats_age": ["Statistics Age", 10], "stats_modification": ["Statistics Modification", 10], "sampling": ["Sampling", 5], "index_maintenance": ["Index Maintenance", 7] } },
+    "backup": { "name": "Backup & Recovery", "weight": 12, "parameters": {
+      "full_backup": ["Full Backup", 12], "diff_backup": ["Differential Backup", 7], "log_backup": ["Log Backup", 12], "backup_frequency": ["Backup Frequency", 10],
+      "backup_duration": ["Backup Duration", 4], "backup_size": ["Backup Size", 3], "backup_destination": ["Backup Destination", 8], "retention": ["Retention", 5],
+      "compression": ["Compression", 3], "backup_encryption": ["Encryption", 4], "restore_test": ["Restore Test", 15], "rpo": ["RPO", 8], "rto": ["RTO", 5],
+      "backup_chain": ["Backup Chain", 4] } },
+    "agent": { "name": "SQL Agent & Maintenance", "weight": 6, "parameters": {
+      "failed_jobs": ["Failed Jobs", 15], "disabled_jobs": ["Disabled Jobs", 5], "long_running_jobs": ["Long Running Jobs", 10], "job_schedule": ["Job Schedule", 8],
+      "job_overlap": ["Job Overlap", 8], "maintenance_plan": ["Maintenance Plan", 5], "index_maintenance_job": ["Index Maintenance", 10], "stats_maintenance": ["Statistics Maintenance", 8],
+      "checkdb_job": ["CHECKDB Job", 10], "backup_jobs": ["Backup Jobs", 10], "cleanup_jobs": ["Cleanup Jobs", 3], "agent_alerts": ["SQL Agent Alerts", 4],
+      "operators": ["Operators", 2], "job_ownership": ["Job Ownership", 2] } },
+    "security": { "name": "Security", "weight": 8, "parameters": {
+      "sysadmin": ["Sysadmin Members", 12], "login_audit": ["Login Audit", 7], "disabled_logins": ["Disabled Logins", 4], "sql_auth": ["SQL Authentication", 5],
+      "password_policy": ["Password Policy", 10], "password_expiration": ["Password Expiration", 5], "sa_account": ["SA Account", 5], "orphaned_accounts": ["Orphaned Accounts", 5],
+      "excessive_permissions": ["Excessive Permissions", 12], "db_permissions": ["Database Permissions", 10], "service_accounts": ["Service Accounts", 8], "tls": ["TLS", 8],
+      "tde": ["TDE", 4], "sql_audit": ["SQL Audit", 5] } },
+    "ha": { "name": "High Availability & DR", "weight": 8, "parameters": {
+      "ag": ["Availability Group", 10], "sync_state": ["Synchronization State", 10], "sync_health": ["Synchronization Health", 10], "log_send_queue": ["Log Send Queue", 8],
+      "redo_queue": ["Redo Queue", 8], "log_send_rate": ["Log Send Rate", 4], "redo_rate": ["Redo Rate", 4], "replication_lag": ["Replication Lag", 10],
+      "failover_mode": ["Failover Mode", 6], "failover_readiness": ["Failover Readiness", 10], "listener": ["Listener", 5], "log_shipping": ["Log Shipping", 5],
+      "log_shipping_latency": ["Log Shipping Latency", 5], "mirroring": ["Mirroring", 2], "wsfc": ["WSFC", 3] } }
+  },
+  "grades": [
+    { "grade": "A", "min": 95, "label": "Excellent" }, { "grade": "B", "min": 85, "label": "Good" },
+    { "grade": "C", "min": 75, "label": "Fair" }, { "grade": "D", "min": 60, "label": "Poor" }, { "grade": "E", "min": 0, "label": "Critical" }
+  ],
+  "overrides": [
+    { "id": "db_corruption", "flag": "db_corruption", "maxGrade": "E", "description": "Confirmed database corruption" },
+    { "id": "suspect_db", "flag": "suspect_db", "maxGrade": "E", "description": "Unrecoverable SUSPECT database" },
+    { "id": "no_valid_backup", "flag": "no_valid_backup", "maxGrade": "D", "description": "No valid backup for a critical database" },
+    { "id": "ha_failure", "flag": "ha_failure", "maxGrade": "D", "description": "Critical HA failure without recovery readiness" },
+    { "id": "disk_exhaustion", "flag": "disk_exhaustion", "maxGrade": "D", "description": "Imminent disk exhaustion threatening service availability" }
+  ]
+}

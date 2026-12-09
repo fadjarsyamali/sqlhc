@@ -105,3 +105,19 @@ Storage choice: JSON files per assessment (same convention as V1, no native modu
 - Done on branch `v2`: `public/landing.html` at `/`, V1 at `/sqlhc/v1` (same `public/index.html` and `app.js`, no V1 file changed), `/sqlhc/assets/*` for the relative logo paths of V1, `/sqlhc/v2` shows a "not available yet" page (no feature claimed), `/sqlhc` redirects to `/`.
 - Checked: `/`, `/sqlhc/v1`, `/sqlhc/v2`, `/assets/*`, `/sqlhc/assets/*`, `/app.js`, `/api/servers`, `/index.html` all answer 200; V1 opens and renders under `/sqlhc/v1` with its logos; the browser console shows only the two CSP messages V1 already had before.
 - Not yet: automated regression tests (phase 3 adds `node --test`), real health check run through `/sqlhc/v1` (needs a SQL Server).
+
+## Phase 3 status (Prometheus foundation)
+
+Built (branch `v2`, no V1 file changed except one mount line in `server.js` and the test script in `package.json`):
+- `v2/config.js`: defaults < `config/v2.json` (gitignored, example in `config/v2.example.json`) < `PROMETHEUS_*` environment variables; `publicView()` never returns credentials; `validateWeights()` reports wrong totals and never normalises.
+- `v2/prometheus/client.js`: readiness, build info, instant and range queries (POST), label values, series; auth none/basic/bearer; https with `tlsVerify` and own CA; timeout; bounded retries (network, timeout, 429, 5xx only); concurrency limit; response size limit; step widened automatically to stay under 11,000 points; label values escaped in selectors.
+- `v2/prometheus/discovery.js`: metric names grouped by exporter family, targets from `up` with exporter kind, freshness (`time() - timestamp(up)`) and stale flag, data coverage of a target (samples, expected, gaps, down time).
+- `v2/stats.js`: min, max, avg, median, p95, p99, time and percent beyond warning/critical, incidents and longest incident, longest gap, coverage, trend per day, first/second half averages, counter rate with resets, days to exhaustion. No interpolation.
+- `v2/scoring.js`: PASS 100 / WARNING 50 / CRITICAL 0; NOT APPLICABLE, NOT AVAILABLE, INSUFFICIENT DATA, COLLECTION ERROR excluded and counted; a parameter without result is NOT AVAILABLE (never PASS); weighted category and overall score; categories without data redistributed and disclosed; grades A to E; critical overrides from configuration, raw and final grade both kept.
+- API: `GET /api/v2/health`, `GET /api/v2/weights`, `GET /api/v2/prometheus/status`, `POST /api/v2/prometheus/test-connection`, `GET /api/v2/prometheus/metrics`, `GET /api/v2/prometheus/targets`, `GET /api/v2/prometheus/coverage?job=&instance=&period=24h|3d|7d|14d` (only targets Prometheus reported; no free PromQL from the browser).
+
+Tests: `npm test` (node:test, no new dependency), 31 tests, all passing: client (auth failure, timeout, unavailable, malformed, rejected query, retry, concurrency, size limit, step, escaping, config errors), stats (percentiles, threshold duration, sustained peak vs average, gaps, no data, lower-is-worse, counter reset, trend), scoring (weights, categories, unavailable never PASS, redistribution, override, unknown status, historical status), discovery and API with a mocked Prometheus (no credentials in any answer), and a V1 smoke regression (landing, `/sqlhc/v1`, V1 assets and APIs, 401 without session).
+
+Finding: the weights in the specification do not all total 100. OS Health parameters total 105, Database Health 103, Performance 105 (the other six categories and the category weights are correct; 138 parameters in all). Scoring refuses to run until they are corrected in `v2/defaults/weights.json`.
+
+Not built yet: metric registry (needs the real metric names), target mapping screen, the checks themselves, UI, storage, reports.
