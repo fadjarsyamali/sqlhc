@@ -1024,6 +1024,71 @@ app.post(
 );
 
 // Publish the SQL Server Instance report pages + dashboards to the target selected by confluence.withTarget().
+// Plan file names are the same on every node (qs_<db>_q<id>_...): give each node its own prefix so the
+// attachments of one page do not overwrite each other. Returns a copy of the node result.
+function prefixPlans(r, prefix) {
+  if (!r.plans || !r.plans.size) return r;
+  let text = JSON.stringify(r.health);
+  const plans = new Map();
+  for (const [name, xml] of r.plans) {
+    const n2 = `${prefix}_${name}`;
+    text = text.split(JSON.stringify(name)).join(JSON.stringify(n2));
+    plans.set(n2, xml);
+  }
+  return { ...r, health: JSON.parse(text), plans };
+}
+
+// One Confluence page for all nodes of a cluster: a summary of the nodes, then each node's full report.
+// Each node keeps its own data block, so the dashboards and re-run tracking still work per node.
+async function publishSqlCluster({ sess, pic, only, target, reviewer, acknowledger, mentions }) {
+  const period = confluence.reportPeriod();
+  const parts = [];
+  const attachments = [];
+  let pageId = null, seq = null;
+  for (const [i, r0] of only.entries()) {
+    const r = prefixPlans(r0, `n${i + 1}`);
+    const label = [sess.label, r.role].filter(Boolean).join(' - ');
+    const info = r.info || sess.info || {};
+    const buildArgs = { sess: { host: r.address, label, info, role: r.role, topology: sess.topology, sqlResults: sess.sqlResults }, health: r.health, pic, reviewer, acknowledger, date: new Date(r.health.generatedAt || Date.now()), mentions, plans: r.plans };
+    let built = confluence.buildSqlStorage(buildArgs);
+    const prev = await dashboards.previousRun({ host: built.data.host, label: built.data.label });
+    if (prev) {
+      const runs = [...prev.runs, { data: built.data, statuses: new Map(), pics: new Map() }];
+      const tracked = dashboards.trackServer(runs).map((t) => ({ ...t, dueText: t.due ? longDate(`${t.due}T12:00:00+07:00`) : '' }));
+      const pics = [...new Set([...prev.runs.map((x) => x.data.pic), pic].flatMap((x) => String(x || '').split(' + ')).map((x) => x.trim()).filter(Boolean))];
+      Object.assign(mentions, await confluence.resolveMentions(pics.filter((n) => !(n in mentions))));
+      built = confluence.buildSqlStorage({ ...buildArgs, pic: pics.join(' + '), mentions, prior: { history: prev.runs.map(dashboards.historyEntry), tracked } });
+      // the cluster page of an earlier run (or the old page of the first node) is updated and keeps its number
+      if (!pageId) { pageId = prev.page.id; seq = prev.seq; }
+    }
+    for (const name of built.planFiles) attachments.push({ filename: name, contentType: 'application/xml', data: Buffer.from(String(r.plans.get(name)), 'utf8') });
+    const overall = (r.health.score && r.health.score.overall) || {};
+    parts.push({ r, label, info, built, score: overall.score != null ? Number(overall.score) : null, scoreText: overall.score != null ? `${Number(overall.score)}%` : String(overall.label || 'NOT RATED').toUpperCase() });
+  }
+  // The page title carries the lowest node score: the cluster is only as healthy as its weakest node.
+  const scored = parts.filter((p) => p.score != null);
+  const worst = scored.length ? scored.reduce((a, p) => (p.score < a.score ? p : a)) : parts[0];
+  const name = String(sess.label || (only[0].info || sess.info || {}).serverName || sess.host || '').trim();
+  const title = `SQL Server ${seq || '{{SEQ}}'}. Q${period.q} ${period.year} ${name} - ${worst.scoreText}`;
+  const esc = confluence.escapeHtml;
+  const kind = (sess.topology && sess.topology.types && sess.topology.types.length) ? sess.topology.types.join(' + ') : 'High availability';
+  let html = `<h1>${esc(name)}: ${esc(kind)} (${parts.length} nodes)</h1>`;
+  html += confluence.internals.table(['Node', 'Role', 'Address', 'SQL Server', 'Score'], parts.map((p, i) => [
+    { html: `<ac:link ac:anchor="node-${i + 1}"><ac:plain-text-link-body><![CDATA[Node ${i + 1}]]></ac:plain-text-link-body></ac:link>` }, p.r.role || '-', p.r.address, `${p.info.serverName || ''} ${p.info.version || ''}`.trim() || '-', p.scoreText,
+  ]));
+  parts.forEach((p, i) => {
+    // the jump links inside each node's report get a node prefix, so they stay inside that node's section
+    const body = p.built.html
+      .replace(/ac:anchor="([^"]+)"/g, `ac:anchor="n${i + 1}-$1"`)
+      .replace(/(<ac:structured-macro ac:name="anchor"><ac:parameter ac:name="">)([^<]+)/g, `$1n${i + 1}-$2`);
+    html += `<hr /><h1><ac:structured-macro ac:name="anchor"><ac:parameter ac:name="">node-${i + 1}</ac:parameter></ac:structured-macro>Node ${i + 1}: ${esc(p.label)} (${esc(p.r.address)})</h1>${body}`;
+  });
+  const page = await confluence.publish({ title, html, attachments, ownLogo: true, pageId });
+  for (const p of parts) if (p.r.histDir) history.addLink(p.r.histDir, { target, title: page.title, url: page.url });
+  log(`confluence [${target}] sql cluster publish success: ${parts.map((p) => p.r.address).join(', ')}, pageId=${page.id}`);
+  return page;
+}
+
 async function publishSqlToTarget({ sess, pic, only, multi, target }) {
     const pages = [];
     const failed = [];
@@ -1032,7 +1097,19 @@ async function publishSqlToTarget({ sess, pic, only, multi, target }) {
     // PIC, reviewer and Team Lead Ops become real @mentions when they exist as Confluence users
     const mentions = await confluence.resolveMentions([pic, reviewer || 'Boby Anggoro Putro', acknowledger].filter(Boolean));
     const warnings = Object.entries(mentions).filter(([, u]) => !u).map(([n]) => `"${n}" was not found as a Confluence user, so the name is shown as plain text (no mention).`);
-    for (const r of only) {
+    // A cluster (Always On, log shipping, mirroring: more than one node checked) goes on ONE page, a section per node.
+    if (multi && only.length > 1) {
+      try {
+        const page = await publishSqlCluster({ sess, pic, only, target, reviewer, acknowledger, mentions });
+        pages.push({ node: only.map((r) => r.name).join(" + "), ...page });
+      } catch (err) {
+        log(`confluence [${target}] sql cluster publish failed: ${sess.label || sess.host}, ${err.message}`);
+        if (err && err.code === 'NOT_CONFIGURED') throw new ApiError(400, 'CONFLUENCE_FAILED', confluence.explain(err));
+        if (err && err.code === 'PARENT_PAGE_NOT_FOUND') throw new ApiError(409, 'CONFLUENCE_PARENT_NOT_FOUND', confluence.explain(err));
+        failed.push({ node: only.map((r) => r.name).join(', '), message: confluence.explain(err) });
+      }
+    }
+    for (const r of (multi && only.length > 1 ? [] : only)) {
       const label = [sess.label, multi ? r.role : ''].filter(Boolean).join(' - ');
       const info = r.info || sess.info || {};
       const stamp = new Date(r.health.generatedAt || Date.now());
