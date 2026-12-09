@@ -76,6 +76,12 @@ module.exports = function v2Routes({ ApiError, log = () => {} }) {
     try { res.json({ targets: await targetsOf(cfg) }); } catch (e) { throw toApi(e); }
   }));
 
+  // SQL Server hosts: windows_exporter + sql_exporter paired by IP (the target list for an assessment).
+  router.get('/prometheus/hosts', wrap(async (req, res) => {
+    const { cfg } = state();
+    try { const h = discovery.hosts(await targetsOf(cfg)); res.json({ hosts: h, total: h.length, complete: h.filter((x) => x.complete).length }); } catch (e) { throw toApi(e); }
+  }));
+
   // Coverage of one discovered target. Only job/instance pairs Prometheus reported can be asked for (no free PromQL).
   router.get('/prometheus/coverage', wrap(async (req, res) => {
     const { cfg } = state();

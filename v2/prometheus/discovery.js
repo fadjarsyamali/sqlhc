@@ -9,13 +9,42 @@ const FAMILY = {
   sql: (n) => /^(mssql|sqlserver|sql)_/.test(n),
 };
 
-function kindOfJob(job, jobs) {
+// Job naming seen on the production Prometheus: "<ip>-<exporter>-<application>", for example
+// "172.18.42.169-Win_exporter-Idera_Mon" and "172.18.42.169-sql_exporter-idera_mon" (instance = bare IP).
+// Variants: "_" instead of "-" as separator, Win_exporter / wmi_exporter for Windows, mysqld_exporter etc. for others.
+const JOB_RE = /^(\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?)[-_]([A-Za-z]+(?:_[A-Za-z]+)*?_exporter)(?:[-_](.*))?$/;
+function parseJob(job) {
+  const m = JOB_RE.exec(String(job || ''));
+  return m ? { ip: m[1].replace(/:\d+$/, ''), exporter: m[2], app: m[3] || '' } : null;
+}
+function kindOfJob(job, jobs = {}) {
   if ((jobs.windows || []).includes(job)) return 'windows_exporter';
   if ((jobs.sql || []).includes(job)) return 'sql_exporter';
   if ((jobs.windows || []).length || (jobs.sql || []).length) return 'other';
-  if (/windows|wmi/i.test(job)) return 'windows_exporter';
-  if (/sql|mssql/i.test(job)) return 'sql_exporter';
+  const p = parseJob(job);
+  const exp = p ? p.exporter : String(job || '');
+  if (/^(windows|win|wmi)_exporter$/i.test(exp) || (!p && /windows|wmi/i.test(exp))) return 'windows_exporter';
+  if (/^(sql|mssql)_exporter$/i.test(exp) || (!p && /sql/i.test(exp) && !/mysql|postgres|pgsql/i.test(exp))) return 'sql_exporter';
   return 'other';
+}
+
+// SQL Server hosts: windows_exporter and sql_exporter targets paired by instance (IP).
+function hosts(targetList) {
+  const by = new Map();
+  for (const t of targetList) {
+    if (t.kind !== 'windows_exporter' && t.kind !== 'sql_exporter') continue;
+    const ip = String(t.instance).replace(/:\d+$/, '');
+    const h = by.get(ip) || { ip, app: '', dbname: '', ops: '', windows: [], sql: [] };
+    const p = parseJob(t.job);
+    if (!h.app && p && p.app) h.app = p.app;
+    if (t.kind === 'sql_exporter' && p && p.app) h.app = p.app; // sql_exporter name describes the database best
+    if (!h.dbname && t.labels.dbname) h.dbname = t.labels.dbname;
+    if (!h.ops && t.labels.ops) h.ops = t.labels.ops;
+    (t.kind === 'windows_exporter' ? h.windows : h.sql).push({ job: t.job, instance: t.instance, up: t.up, stale: t.stale, secondsSinceScrape: t.secondsSinceScrape });
+    by.set(ip, h);
+  }
+  return [...by.values()].map((h) => ({ ...h, complete: h.windows.length > 0 && h.sql.length > 0, allUp: [...h.windows, ...h.sql].every((x) => x.up) }))
+    .sort((a, b) => a.app.localeCompare(b.app, 'en', { sensitivity: 'base' }));
 }
 
 async function metrics(client) {
@@ -53,4 +82,4 @@ async function coverage(client, { job, instance }, start, end, step) {
   };
 }
 
-module.exports = { metrics, targets, coverage, kindOfJob, FAMILY };
+module.exports = { metrics, targets, coverage, kindOfJob, parseJob, hosts, FAMILY };

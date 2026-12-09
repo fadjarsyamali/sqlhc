@@ -121,3 +121,12 @@ Tests: `npm test` (node:test, no new dependency), 31 tests, all passing: client 
 Finding: the weights in the specification do not all total 100. OS Health parameters total 105, Database Health 103, Performance 105 (the other six categories and the category weights are correct; 138 parameters in all). Scoring refuses to run until they are corrected in `v2/defaults/weights.json`.
 
 Not built yet: metric registry (needs the real metric names), target mapping screen, the checks themselves, UI, storage, reports.
+
+## Production Prometheus findings (from `query?query=up`, 2026-12-09; host details stay out of Git)
+
+- One shared Prometheus for many platforms (about 950 `up` series): windows_exporter, sql_exporter, node_exporter, mysqld_exporter, redis, grok, postgres, mongodb.
+- Job naming: `<ip>-<exporter>-<application>` (some use `_` as separator). The Windows exporter appears as `windows_exporter`, `Win_exporter` and `wmi_exporter`. `instance` is the bare IP (no port), so the Windows and SQL exporter of one server share the same `instance`.
+- Extra labels on some targets: `dbname` and `ops` (operations team).
+- Pairing by IP gives about 180 SQL Server hosts; a few have windows_exporter only.
+- Implemented: `parseJob()`, `kindOfJob()` for this convention (mysql/postgres exporters are not mistaken for sql_exporter), `hosts()` pairing, `GET /api/v2/prometheus/hosts`.
+- The file sent as `label/__name__/values` holds table names, Windows service names and exporter names, not metric names (no `windows_*` or `mssql_*` metric). It is the value list of another label. Metric names are still needed.

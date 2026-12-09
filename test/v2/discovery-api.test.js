@@ -96,3 +96,30 @@ test('API: Prometheus disabled gives a clear 503', async () => {
     assert.equal(r.status, 503); assert.equal((await r.json()).error.code, 'PROMETHEUS_DISABLED');
   } finally { srv.close(); delete process.env.SQLHC_V2_CONFIG; }
 });
+
+test('job naming of the production Prometheus: parse, classify, pair by IP', () => {
+  assert.deepEqual(discovery.parseJob('10.20.30.40-Win_exporter-App_Mon'), { ip: '10.20.30.40', exporter: 'Win_exporter', app: 'App_Mon' });
+  assert.deepEqual(discovery.parseJob('10.20.30.45_postgres_exporter_Pg_app'), { ip: '10.20.30.45', exporter: 'postgres_exporter', app: 'Pg_app' });
+  assert.equal(discovery.parseJob('10.20.30.41-mysqld_exporter').app, '');
+  const k = (j) => discovery.kindOfJob(j);
+  assert.equal(k('10.20.30.40-Win_exporter-App_Mon'), 'windows_exporter');
+  assert.equal(k('1.0.0.125-windows_exporter-AppOne'), 'windows_exporter');
+  assert.equal(k('10.0.0.9-wmi_exporter-Old'), 'windows_exporter');
+  assert.equal(k('10.20.30.40-sql_exporter-app_mon'), 'sql_exporter');
+  assert.equal(k('10.20.30.41-mysqld_exporter'), 'other');
+  assert.equal(k('10.20.30.42-mysqld_exporter_Tps_Slave'), 'other');
+  assert.equal(k('10.20.30.43-node_exporter_Pgb'), 'other');
+  assert.equal(k('10.20.30.44_postgres_exporter_Pg_DC2'), 'other');
+  const t = (job, instance, up, labels = {}) => ({ job, instance, up, kind: k(job), stale: false, secondsSinceScrape: 10, labels });
+  const h = discovery.hosts([
+    t('10.20.30.40-Win_exporter-App_Mon', '10.20.30.40', true, { dbname: 'AppMon', ops: 'RCO' }),
+    t('10.20.30.40-sql_exporter-app_mon', '10.20.30.40', false),
+    t('1.0.0.9-sql_exporter-OnlySql', '1.0.0.9', true),
+    t('10.20.30.41-mysqld_exporter', '10.20.30.41', true),
+  ]);
+  assert.equal(h.length, 2);
+  const idera = h.find((x) => x.ip === '10.20.30.40');
+  assert.equal(idera.app, 'app_mon'); assert.equal(idera.dbname, 'AppMon'); assert.equal(idera.ops, 'RCO');
+  assert.equal(idera.complete, true); assert.equal(idera.allUp, false);
+  assert.equal(h.find((x) => x.ip === '1.0.0.9').complete, false);
+});
