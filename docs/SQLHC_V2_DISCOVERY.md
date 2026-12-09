@@ -136,3 +136,12 @@ Not built yet: metric registry (needs the real metric names), target mapping scr
 - windows_exporter: standard collectors cpu, cs, logical_disk, physical_disk, memory, net, os, service, system, textfile (220 names).
 - sql_exporter: a custom collector set of this installation (about 50 SQL Server metrics, for example `mssql_page_life_expectancy_seconds`, `mssql_ldf_percent_used`, `blocking_count`, `mssql_deadlocks`, `mssql_alwayson_availability_group_*`, `mssql_logshipping_*`, `mssql_job_status`, `count_databases_not_online`). Not the community mssql_exporter set: there are no wait statistics, compilations, memory grants or buffer cache metrics, so those stay point-in-time SQL checks.
 - `v2/registry.js` maps 35 entries to weighted parameters; `test/v2/fixtures/metric-names.json` holds the reported names and a test checks every required metric exists. Entries marked `verify` need one sample of their labels and units before thresholds can be trusted.
+
+## Prometheus server facts and one sql_exporter sample (2026-12-09)
+
+- Prometheus 2.45.2. Retention 90 days (not 14) and 2 TiB; query timeout 2 min; max samples 10 million; lookback 5 min. Periods up to 14 days stay the default as specified; 30 or 90 days are possible later.
+- One sql_exporter target exposes 53 samples. Labels: `mssql_connections{db}`, `mssql_io_stall_seconds{db,operation=read|write}`, `mssql_io_stall_total_seconds{db}`, `mssql_log_growths{db}`, `mssql_os_memory{state=available|used}`, `mssql_os_page_file{state}`; the rest have no extra labels.
+- The metric set differs per server: that target has no AG, log shipping, job or log-usage metrics. So availability is resolved per host (`count by (__name__)` of its own targets), not from the global list. New endpoint `GET /api/v2/prometheus/host-metrics?ip=`.
+- Counter or gauge (`mssql_deadlocks`, `mssql_batch_requests`) is decided from the samples (`looksLikeCounter`), not assumed. `mssql_uptime` unit is still unknown, so uptime uses windows_exporter.
+- Memory and page file fall back to `mssql_os_memory` / `mssql_os_page_file` when a host has no windows_exporter.
+- `count_databases_not_online` gives a warning only (offline or restoring databases can be intentional).

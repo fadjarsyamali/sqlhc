@@ -82,6 +82,25 @@ module.exports = function v2Routes({ ApiError, log = () => {} }) {
     try { const h = discovery.hosts(await targetsOf(cfg)); res.json({ hosts: h, total: h.length, complete: h.filter((x) => x.complete).length }); } catch (e) { throw toApi(e); }
   }));
 
+  // Which registry entries can run for one host (by IP): metric names of its own exporter targets.
+  const registry = require('./registry');
+  router.get('/prometheus/host-metrics', wrap(async (req, res) => {
+    const { cfg } = state();
+    const ip = String(req.query.ip || '');
+    let host;
+    try { host = discovery.hosts(await targetsOf(cfg)).find((h) => h.ip === ip); } catch (e) { throw toApi(e); }
+    if (!host) throw new ApiError(404, 'UNKNOWN_HOST', 'That IP has no windows_exporter or sql_exporter target in Prometheus.');
+    const names = { windows_exporter: [], sql_exporter: [] };
+    try {
+      for (const t of host.windows) names.windows_exporter.push(...await discovery.targetMetrics(clientOf(cfg), t));
+      for (const t of host.sql) names.sql_exporter.push(...await discovery.targetMetrics(clientOf(cfg), t));
+    } catch (e) { throw toApi(e); }
+    const resolved = registry.resolve(names);
+    res.json({ host, metrics: { windows_exporter: names.windows_exporter.length, sql_exporter: names.sql_exporter.length },
+      parameters: registry.coverage(resolved),
+      entries: resolved.map((e) => ({ category: e.category, parameter: e.parameter, exporter: e.exporter, title: e.title, available: e.available, missing: e.missing, fallback: !!e.fallback, usedInstead: !!e.usedInstead })) });
+  }));
+
   // Coverage of one discovered target. Only job/instance pairs Prometheus reported can be asked for (no free PromQL).
   router.get('/prometheus/coverage', wrap(async (req, res) => {
     const { cfg } = state();

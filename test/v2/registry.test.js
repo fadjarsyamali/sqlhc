@@ -12,7 +12,7 @@ test('every registry entry points to a real weighted parameter', () => {
 
 test('all required metrics exist on the production Prometheus', () => {
   const r = resolve([...names.sql_exporter, ...names.windows_exporter]);
-  assert.deepEqual(r.filter((x) => !x.available).map((x) => `${x.parameter}: ${x.missing}`), []);
+  assert.deepEqual(r.filter((x) => !x.available && !x.usedInstead).map((x) => `${x.parameter}: ${x.missing}`), []);
   assert.ok(r.length >= 30);
 });
 

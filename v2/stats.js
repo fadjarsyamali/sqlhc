@@ -78,10 +78,31 @@ function counterRate(values) {
   return inc / (pts[pts.length - 1][0] - pts[0][0]);
 }
 
+// Counter or gauge, decided from the samples: a counter never decreases except at resets (drop to a value
+// below the previous one, typically near 0) and grows over the range. Few, flat or random series are gauges.
+function looksLikeCounter(values) {
+  const v = (values || []).map(([, x]) => num(x)).filter(Number.isFinite);
+  if (v.length < 10) return false;
+  let ups = 0, downs = 0;
+  for (let i = 1; i < v.length; i += 1) { if (v[i] > v[i - 1]) ups += 1; else if (v[i] < v[i - 1]) downs += 1; }
+  return ups > 0 && downs <= Math.max(1, Math.floor(v.length / 200));
+}
+
+// Per-second rate series from counter samples (reset-aware), one point per interval.
+function rateSeries(values) {
+  const pts = (values || []).map(([t, x]) => [Number(t), num(x)]).filter(([, x]) => Number.isFinite(x));
+  const out = [];
+  for (let i = 1; i < pts.length; i += 1) {
+    const dt = pts[i][0] - pts[i - 1][0], d = pts[i][1] - pts[i - 1][1];
+    if (dt > 0) out.push([pts[i][0], (d >= 0 ? d : pts[i][1]) / dt]);
+  }
+  return out;
+}
+
 // Days until a capacity reaches 0 at the current trend (null when not shrinking).
 function daysToExhaustion(freeNow, trendPerDay) {
   if (freeNow == null || trendPerDay == null || trendPerDay >= 0) return null;
   return freeNow / -trendPerDay;
 }
 
-module.exports = { summarize, quantile, runs, counterRate, slopePerDay, daysToExhaustion };
+module.exports = { summarize, quantile, runs, counterRate, slopePerDay, daysToExhaustion, looksLikeCounter, rateSeries };

@@ -82,4 +82,10 @@ async function coverage(client, { job, instance }, start, end, step) {
   };
 }
 
-module.exports = { metrics, targets, coverage, kindOfJob, parseJob, hosts, FAMILY };
+// Metric names one target actually exposes right now (custom sql_exporter collectors differ per server).
+async function targetMetrics(client, { job, instance }) {
+  const r = await client.query(`count by (__name__) (${selector({ job, instance })})`);
+  return (r.data.result || []).map((x) => x.metric.__name__).filter(Boolean).sort();
+}
+
+module.exports = { targetMetrics, metrics, targets, coverage, kindOfJob, parseJob, hosts, FAMILY };
