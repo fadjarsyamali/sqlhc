@@ -127,6 +127,52 @@ module.exports = function v2Routes({ ApiError, log = () => {} }) {
     res.set('Cache-Control', 'no-store').json({ ...demo.assessment({ period, weights }), weightsValidation: validation });
   }));
 
+  // ---------- real assessments ----------
+  const assess = require('./assess');
+  const store = require('./store');
+  const history = require('../lib/history');
+  const running = new Set();
+
+  // latest V1 SQL health results that can supply the point-in-time part (same server address first)
+  router.get('/v1-results', wrap(async (req, res) => {
+    const ip = String(req.query.ip || '');
+    const nodes = history.list().flatMap((r) => r.nodes.map((n) => ({ id: n.id, address: n.address, name: n.name, label: n.label || r.label, generatedAt: n.generatedAt, score: n.score, match: n.address === ip })));
+    nodes.sort((a, b) => (b.match - a.match) || String(b.generatedAt).localeCompare(String(a.generatedAt)));
+    res.json({ results: nodes.slice(0, 50) });
+  }));
+
+  router.post('/assessments', wrap(async (req, res) => {
+    const { cfg, error } = state();
+    if (error) throw new ApiError(400, 'V2_CONFIG', error);
+    const b = req.body || {};
+    const ip = String(b.ip || ''), period = String(b.period || '7d');
+    if (!(period in assess.PERIODS)) throw new ApiError(400, 'BAD_INPUT', 'period must be 24h, 3d, 7d or 14d.');
+    const { weights } = v2config.loadWeights(cfg);
+    let host;
+    try { host = discovery.hosts(await targetsOf(cfg)).find((h) => h.ip === ip); } catch (e) { throw toApi(e); }
+    if (!host) throw new ApiError(404, 'UNKNOWN_HOST', 'That IP has no windows_exporter or sql_exporter target in Prometheus.');
+    let v1 = null;
+    if (b.v1Id) {
+      v1 = history.get(String(b.v1Id));
+      if (!v1) throw new ApiError(404, 'NOT_FOUND', 'That V1 health check result was not found.');
+      v1 = v1.health || v1;
+    }
+    if (running.has(ip)) throw new ApiError(409, 'BUSY', 'An assessment of this server is already running.');
+    running.add(ip);
+    try {
+      const snap = await assess.run({ client: clientOf(cfg), cfg, weights, host, period, v1 });
+      store.save(snap);
+      log(`v2 assessment ${snap.id}: ${snap.result.rawScore} ${snap.result.finalGrade && snap.result.finalGrade.grade} in ${snap.durationMs} ms`);
+      res.json(snap);
+    } catch (e) { throw toApi(e); } finally { running.delete(ip); }
+  }));
+  router.get('/assessments', wrap(async (req, res) => res.json({ assessments: store.list() })));
+  router.get('/assessments/:id', wrap(async (req, res) => {
+    const s = store.get(req.params.id);
+    if (!s) throw new ApiError(404, 'NOT_FOUND', 'Assessment not found.');
+    res.json(s);
+  }));
+
   log('v2 routes mounted at /api/v2');
   return router;
 };

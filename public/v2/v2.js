@@ -8,40 +8,103 @@
   const fmt = (v, d = 1) => (v == null || !Number.isFinite(v) ? '-' : (Math.round(v * 10 ** d) / 10 ** d).toLocaleString('en-US'));
   const dt = (t) => new Date(t * 1000).toLocaleString('en-GB', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
   const pill = (s) => `<span class="pill p-${s}">${LABEL[s] || s}</span>`;
-  let period = '7d', data = null, openCat = null, chart = null;
+  let period = '7d', data = null, openCat = null, chart = null, hosts = [];
 
   document.querySelectorAll('#period button').forEach((b) => b.addEventListener('click', () => {
     document.querySelectorAll('#period button').forEach((x) => x.classList.toggle('on', x === b));
-    period = b.dataset.p; run();
+    period = b.dataset.p;
   }));
-  $('#run').addEventListener('click', run);
+  $('#run').addEventListener('click', runReal);
+  $('#demo').addEventListener('click', runDemo);
+  $('#hostq').addEventListener('input', fillHosts);
+  $('#target').addEventListener('change', hostChanged);
   $('#dlgClose').addEventListener('click', () => $('#dlg').close());
   $('#dlg').addEventListener('click', (e) => { if (e.target.id === 'dlg') $('#dlg').close(); });
 
-  async function run() {
-    const btn = $('#run'); btn.disabled = true; btn.textContent = 'Running…';
-    try {
-      const r = await fetch(`/api/v2/demo/assessment?period=${period}`);
-      if (!r.ok) throw new Error((await r.json()).error.message);
-      data = await r.json();
-      render();
-      setSteps(6);
-    } catch (e) { $('#runinfo').textContent = `Failed: ${e.message}`; } finally { btn.disabled = false; btn.textContent = 'Run assessment'; }
+  const api = async (url, opt) => {
+    const r = await fetch(url, opt);
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error((j.error && j.error.message) || `HTTP ${r.status}`);
+    return j;
+  };
+  const showErr = (m) => { const e = $('#errBar'); e.hidden = !m; e.textContent = m || ''; };
+
+  function fillHosts() {
+    const q = $('#hostq').value.trim().toLowerCase();
+    const sel = $('#target'), cur = sel.value;
+    const list = hosts.filter((h) => !q || `${h.app} ${h.ip} ${h.dbname} ${h.ops}`.toLowerCase().includes(q));
+    sel.innerHTML = list.map((h) => `<option value="${esc(h.ip)}">${esc(h.app || h.ip)} · ${esc(h.ip)}${h.dbname ? ` · ${esc(h.dbname)}` : ''}${h.complete ? '' : ' · windows only'}${h.allUp ? '' : ' · TARGET DOWN'}</option>`).join('');
+    if (list.some((h) => h.ip === cur)) sel.value = cur;
   }
+  async function hostChanged() {
+    const h = hosts.find((x) => x.ip === $('#target').value);
+    if (!h) return;
+    const t = (l, k) => (l[0] ? `${k}: job="${esc(l[0].job)}" ${l[0].up ? 'UP' : 'DOWN'}` : `${k}: none`);
+    $('#map').innerHTML = `${t(h.windows, 'windows_exporter')}<br>${t(h.sql, 'sql_exporter')}${h.ops ? `<br>ops: ${esc(h.ops)}` : ''}`;
+    try {
+      const r = await api(`/api/v2/v1-results?ip=${encodeURIComponent(h.ip)}`);
+      $('#v1').innerHTML = '<option value="">None (Prometheus history only)</option>' + r.results.map((x) => `<option value="${esc(x.id)}"${x.match ? '' : ' class="other"'}>${x.match ? '✓ ' : ''}${esc(x.label || '')} ${esc(x.name)} (${esc(x.address)}) · ${new Date(x.generatedAt).toLocaleString('en-GB')} · score ${x.score}</option>`).join('');
+      const m = r.results.find((x) => x.match);
+      $('#v1').value = m ? m.id : '';
+    } catch { /* optional */ }
+  }
+
+  async function init() {
+    loadPast();
+    try {
+      const st = await api('/api/v2/prometheus/status');
+      $('#runinfo').textContent = `Prometheus ${st.version || ''} ${st.ready ? 'ready' : 'NOT ready'} (${st.latencyMs} ms)`;
+      hosts = (await api('/api/v2/prometheus/hosts')).hosts;
+      fillHosts();
+      $('#runinfo').textContent += `, ${hosts.length} SQL Server hosts`;
+    } catch (e) {
+      showErr(`Prometheus not reachable: ${e.message}. Use "Show demo" to see the layout.`);
+    }
+  }
+  async function loadPast() {
+    try {
+      const r = await api('/api/v2/assessments');
+      if (!r.assessments.length) return;
+      $('#past').innerHTML = r.assessments.slice(0, 30).map((a) => `<div class="past-row" data-id="${esc(a.id)}"><b class="g-${a.grade ? a.grade.grade : ''}">${a.grade ? a.grade.grade : '-'}</b><span>${fmt(a.score)}</span><span>${esc(a.target.label)} (${esc(a.target.ip)})</span><span>${a.period}</span><span>coverage ${fmt(a.coverage * 100, 0)} %</span><span>${new Date(a.createdAt).toLocaleString('en-GB')}</span></div>`).join('');
+      document.querySelectorAll('.past-row').forEach((el) => el.addEventListener('click', async () => {
+        try { show(await api(`/api/v2/assessments/${encodeURIComponent(el.dataset.id)}`)); } catch (e) { showErr(e.message); }
+      }));
+    } catch { /* none */ }
+  }
+
+  async function runReal() {
+    const ip = $('#target').value;
+    if (!ip) { showErr('Choose a target server first.'); return; }
+    const btn = $('#run'); btn.disabled = true; btn.textContent = 'Running… (about 15-60 s)';
+    showErr(''); setSteps(5);
+    try {
+      show(await api('/api/v2/assessments', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ip, period, v1Id: $('#v1').value || null }) }));
+      loadPast();
+    } catch (e) { showErr(`Assessment failed: ${e.message}`); setSteps(4); } finally { btn.disabled = false; btn.textContent = 'Run assessment'; }
+  }
+  async function runDemo() {
+    try { show(await api(`/api/v2/demo/assessment?period=${period}`)); } catch (e) { showErr(e.message); }
+  }
+  function show(d) { data = d; openCat = null; $('#demoBar').hidden = !d.demo; $('#resultArea').hidden = false; render(); setSteps(6); $('#overview').scrollIntoView({ behavior: 'smooth' }); }
   function setSteps(cur) { document.querySelectorAll('#steps li').forEach((li, i) => { if (li.classList.contains('off')) return; li.className = i + 1 < cur ? 'done' : i + 1 === cur ? 'cur' : ''; }); }
 
   function render() {
     const d = data, r = d.result;
-    const m = d.target.mapping;
-    $('#map').innerHTML = `windows_exporter: job="${esc(m.windows_exporter.job)}" instance="${esc(m.windows_exporter.instance)}"<br>sql_exporter: job="${esc(m.sql_exporter.job)}" instance="${esc(m.sql_exporter.instance)}"`;
-    $('#runinfo').textContent = `${dt(d.period.start)} to ${dt(d.period.end)} WIB, step ${d.period.step / 60} min`;
+    $('#runinfo').textContent = `${d.target.label}: ${dt(d.period.start)} to ${dt(d.period.end)} WIB, step ${Math.round(d.period.step / 60)} min${d.durationMs ? `, ran in ${fmt(d.durationMs / 1000)} s` : ''}`;
     const s = d.sources;
     const src = (cls, t, v) => `<div class="src ${cls}"><b>${t}</b><span>${v}</span></div>`;
+    const exp = (x) => (!x || x.status === 'missing' ? ['', 'not configured for this server']
+      : x.status === 'error' ? ['warn', `error: ${esc(x.error)}`]
+        : [x.status === 'up' && x.coverage >= 0.95 ? 'up' : 'warn', `${x.status === 'up' ? 'UP' : 'DOWN'}${x.coverage != null ? `, coverage ${fmt(x.coverage * 100)} %` : ''}${x.metrics != null ? `, ${x.metrics} metrics` : ''}${x.longestGapSeconds ? `, longest gap ${Math.round(x.longestGapSeconds / 60)} min` : ''}${x.gaps && x.gaps.length ? `, gap ${Math.round(x.gaps[0].seconds / 60)} min` : ''}`]);
+    const sqlc = s.sqlConnection || {};
+    const sqlText = sqlc.status === 'v1-result' ? `V1 result of ${esc(sqlc.server)}, ${sqlc.checks} checks, ${new Date(sqlc.checkedAt).toLocaleString('en-GB')}`
+      : sqlc.status === 'none' ? 'not used: point-in-time SQL parameters are NOT AVAILABLE' : esc(sqlc.detail || sqlc.status);
+    const [wc, wt] = exp(s.windows_exporter), [sc, stx] = exp(s.sql_exporter);
     $('#sources').innerHTML = `<div class="srcs">
-      ${src('up', 'SQL Server connection', esc(s.sqlConnection.detail))}
-      ${src('demo', 'Prometheus', esc(s.prometheus.detail))}
-      ${src('up', 'windows_exporter', `UP, coverage ${fmt(s.windows_exporter.coverage * 100)} %, last scrape ${s.windows_exporter.lastScrapeSeconds} s ago`)}
-      ${src(s.sql_exporter.gaps.length ? 'warn' : 'up', 'sql_exporter', `UP, coverage ${fmt(s.sql_exporter.coverage * 100)} %, ${s.sql_exporter.gaps.map((g) => `gap ${Math.round(g.seconds / 60)} min at ${dt(g.start)} (${esc(g.reason)})`).join('; ')}`)}
+      ${src(sqlc.status === 'none' ? 'warn' : 'up', 'SQL Server checks', sqlText)}
+      ${src(d.demo ? 'demo' : 'up', 'Prometheus', d.demo ? 'simulated data' : `connected ${esc(s.prometheus.url || '')}`)}
+      ${src(wc, 'windows_exporter', wt)}
+      ${src(sc, 'sql_exporter', stx)}
     </div>`;
     const wv = d.weightsValidation;
     $('#weightsWarn').innerHTML = wv && !wv.ok ? `<div class="alert warn"><b>Weight definitions need correction.</b> ${wv.errors.map(esc).join(' ')} The demo scores with them as given; a real assessment will refuse until they total 100.</div>` : '';
@@ -55,13 +118,13 @@
         <div class="tile t-pass"><div class="n">${c.pass}</div><div class="t">Pass</div></div>
         <div class="tile t-warn"><div class="n">${c.warning}</div><div class="t">Warning</div></div>
         <div class="tile t-crit"><div class="n">${c.critical}</div><div class="t">Critical</div></div>
-        <div class="tile t-cov"><div class="n">${fmt(r.coverage * 100, 0)} %</div><div class="t">Data coverage (${c.parameters - gaps} of ${c.parameters} parameters)</div></div>
+        <div class="tile t-cov"><div class="n${r.coverage < 0.6 ? ' cov-low' : ''}">${fmt(r.coverage * 100, 0)} %</div><div class="t">Data coverage (${c.parameters - gaps} of ${c.parameters} parameters)</div></div>
         <div class="tile t-gap"><div class="n">${c.notAvailable}</div><div class="t">Not available</div></div>
         <div class="tile t-gap"><div class="n">${c.insufficient + c.errors}</div><div class="t">Insufficient data / errors</div></div>
         <div class="tile t-na"><div class="n">${c.notApplicable}</div><div class="t">Not applicable</div></div>
         <div class="tile t-na"><div class="n">${c.applicable}</div><div class="t">Scored parameters</div></div>
       </div>`;
-    $('#overrides').innerHTML = r.overrides.map((o) => `<div class="alert crit"><b>Critical override: ${esc(o.description)}</b> (grade capped at ${o.maxGrade}). ${esc(o.evidence)}</div>`).join('')
+    $('#overrides').innerHTML = (r.coverage < 0.6 ? `<div class="alert warn"><b>Low data coverage: the score is based on ${c.applicable} of ${c.parameters} parameters.</b> ${c.notAvailable} parameters have no data source${d.sources && d.sources.sqlConnection && d.sources.sqlConnection.status === 'none' ? '; choose a V1 SQL health check result to add the point-in-time SQL checks' : ''}. Read the grade together with the coverage.</div>` : '') + r.overrides.map((o) => `<div class="alert crit"><b>Critical override: ${esc(o.description)}</b> (grade capped at ${o.maxGrade}). ${esc(o.evidence)}</div>`).join('')
       + (r.adjustments.length ? `<div class="alert warn">Weight redistributed: ${r.adjustments.map((a) => `${esc(a.name)} (${a.weight} %, ${esc(a.reason)})`).join(', ')}.</div>` : '');
     renderCats();
     $('#coverage').innerHTML = `<tr><th>Category</th><th>Weight</th><th>Score</th><th>Pass</th><th>Warning</th><th>Critical</th><th>N/A</th><th>Not available</th><th>Insufficient / error</th><th>Coverage</th></tr>`
@@ -137,5 +200,5 @@
     $('#dlg').showModal();
   }
 
-  run();
+  init();
 })();

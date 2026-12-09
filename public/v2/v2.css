@@ -68,3 +68,10 @@ select { width: 100%; padding: .5rem; border-radius: .4rem; border: 1px solid va
 .stats div { border: 1px solid var(--line); border-radius: .4rem; padding: .4rem .6rem; } .stats span { display: block; font-size: .72rem; color: var(--mut); text-transform: uppercase; } .stats b { font-size: 1.05rem; }
 code.q { display: block; font-size: .78rem; background: light-dark(#f1f3f5, #0f1419); padding: .5rem; border-radius: .4rem; white-space: pre-wrap; margin-top: .4rem; }
 @media (max-width: 900px) { .setup, .overview { grid-template-columns: 1fr; } .cats { grid-template-columns: 1fr; } .tiles, .srcs { grid-template-columns: repeat(2, 1fr); } }
+.err-bar { background: var(--crit); color: #fff; padding: .45rem 1rem; font-size: .9rem; text-align: center; }
+input[type=search] { width: 100%; padding: .5rem; border-radius: .4rem; border: 1px solid var(--line); background: var(--card); color: var(--tx); font: inherit; margin-bottom: .4rem; }
+#target { height: 9.5rem; }
+.past-row { display: flex; gap: 1rem; padding: .3rem 0; border-bottom: 1px solid var(--line); cursor: pointer; font-size: .86rem; color: var(--tx); }
+.past-row:hover { color: var(--acc); } .past-row b { min-width: 2rem; }
+#past { max-height: 12rem; overflow: auto; margin-top: .4rem; }
+.cov-low { color: var(--crit); font-weight: 600; }
