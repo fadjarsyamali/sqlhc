@@ -23,9 +23,18 @@ module.exports = function v2Routes({ ApiError, log = () => {} }) {
     const status = { config: 400, auth: 502, network: 502, timeout: 504, http: 502, malformed: 502, too_large: 413, query: 400 }[e.kind] || 502;
     return new ApiError(status, `PROMETHEUS_${e.kind.toUpperCase()}`, e.message);
   };
-  const clientOf = (cfg) => {
-    if (!cfg.prometheus.enabled) throw new ApiError(503, 'PROMETHEUS_DISABLED', 'Prometheus is not enabled. Set "prometheus.enabled" and "prometheus.baseUrl" in config/v2.json.');
-    try { return createClient(cfg.prometheus); } catch (e) { throw toApi(e); }
+  const sourceOf = (cfg, id) => {
+    const src = id ? cfg.sources.find((x) => x.id === id) : cfg.sources.find((x) => x.enabled) || cfg.sources[0];
+    if (!src) throw new ApiError(404, 'UNKNOWN_SOURCE', 'That Prometheus source is not configured.');
+    if (!src.enabled) throw new ApiError(503, 'PROMETHEUS_DISABLED', `Prometheus source "${src.name}" is not enabled. Set "enabled" and "baseUrl" in config/v2.json.`);
+    return src;
+  };
+  const clients = new Map();
+  const clientOf = (cfg, id) => {
+    const src = sourceOf(cfg, id);
+    const key = JSON.stringify(src);
+    if (clients.has(key)) return clients.get(key);
+    try { const c = createClient(src); clients.set(key, c); return c; } catch (e) { throw toApi(e); }
   };
   // short cache for discovery answers (metric names and targets change rarely)
   const cache = new Map();
@@ -53,47 +62,76 @@ module.exports = function v2Routes({ ApiError, log = () => {} }) {
   const status = async (req, res) => {
     const { cfg, error } = state();
     if (error) throw new ApiError(400, 'V2_CONFIG', error);
-    const client = clientOf(cfg);
-    const t0 = Date.now();
-    try {
-      const ready = await client.ready();
-      const build = ready.ready ? await client.buildInfo() : null;
-      res.json({ prometheus: v2config.publicView(cfg), ready: ready.ready, httpStatus: ready.status, version: build && build.version ? build.version : null, latencyMs: Date.now() - t0 });
-    } catch (e) { throw toApi(e); }
+    const enabled = cfg.sources.filter((x) => x.enabled);
+    if (!enabled.length) sourceOf(cfg); // throws the "not enabled" error
+    const sources = await Promise.all(enabled.map(async (src) => {
+      const t0 = Date.now();
+      try {
+        const client = clientOf(cfg, src.id);
+        const ready = await client.ready();
+        const build = ready.ready ? await client.buildInfo() : null;
+        return { id: src.id, name: src.name, ready: ready.ready, httpStatus: ready.status, version: build && build.version ? build.version : null, latencyMs: Date.now() - t0 };
+      } catch (e) { const a = toApi(e); return { id: src.id, name: src.name, ready: false, error: a.message, code: a.code, latencyMs: Date.now() - t0 }; }
+    }));
+    if (sources.length === 1 && sources[0].code) throw new ApiError(502, sources[0].code, sources[0].error);
+    res.json({ prometheus: v2config.publicView(cfg), ready: sources.every((x) => x.ready), version: sources[0].version || null, latencyMs: Math.max(...sources.map((x) => x.latencyMs)), sources });
   };
   router.get('/prometheus/status', wrap(status));
   router.post('/prometheus/test-connection', wrap(status));
 
   router.get('/prometheus/metrics', wrap(async (req, res) => {
     const { cfg } = state();
-    const client = clientOf(cfg);
-    try { res.json(await cached('metrics', 300000, () => discovery.metrics(client))); } catch (e) { throw toApi(e); }
+    const client = clientOf(cfg, req.query.source ? String(req.query.source) : null);
+    try { res.json(await cached(`metrics:${req.query.source || ''}`, 300000, () => discovery.metrics(client))); } catch (e) { throw toApi(e); }
   }));
 
-  const targetsOf = (cfg) => cached('targets', 60000, () => discovery.targets(clientOf(cfg), cfg.prometheus));
+  // targets of every enabled source, tagged with the source; a source that fails is reported, the others still work
+  const sourceErrors = new Map();
+  const targetsOf = async (cfg) => {
+    const enabled = cfg.sources.filter((x) => x.enabled);
+    if (!enabled.length) sourceOf(cfg);
+    const lists = await Promise.all(enabled.map(async (src) => {
+      try {
+        const list = await cached(`targets:${src.id}:${src.baseUrl}`, 60000, () => discovery.targets(clientOf(cfg, src.id), src));
+        sourceErrors.delete(src.id);
+        return list.map((t) => ({ ...t, source: src.id, sourceName: src.name }));
+      } catch (e) {
+        if (enabled.length === 1) throw e;
+        sourceErrors.set(src.id, { source: src.id, name: src.name, error: toApi(e).message });
+        return [];
+      }
+    }));
+    return lists.flat();
+  };
+  const errorsOf = (cfg) => cfg.sources.filter((x) => x.enabled && sourceErrors.has(x.id)).map((x) => sourceErrors.get(x.id));
+  const findHost = async (cfg, ip, source) => {
+    let list;
+    try { list = discovery.hosts(await targetsOf(cfg)); } catch (e) { throw toApi(e); }
+    const hits = list.filter((h) => h.ip === ip && (!source || h.source === source));
+    if (!hits.length) throw new ApiError(404, 'UNKNOWN_HOST', 'That IP has no windows_exporter or sql_exporter target in Prometheus.');
+    if (hits.length > 1) throw new ApiError(409, 'AMBIGUOUS_HOST', `That IP is reported by several Prometheus sources (${hits.map((h) => h.sourceName || h.source).join(', ')}); choose one.`);
+    return hits[0];
+  };
   router.get('/prometheus/targets', wrap(async (req, res) => {
     const { cfg } = state();
-    try { res.json({ targets: await targetsOf(cfg) }); } catch (e) { throw toApi(e); }
+    try { const targets = await targetsOf(cfg); res.json({ targets, sourceErrors: errorsOf(cfg) }); } catch (e) { throw toApi(e); }
   }));
 
   // SQL Server hosts: windows_exporter + sql_exporter paired by IP (the target list for an assessment).
   router.get('/prometheus/hosts', wrap(async (req, res) => {
     const { cfg } = state();
-    try { const h = discovery.hosts(await targetsOf(cfg)); res.json({ hosts: h, total: h.length, complete: h.filter((x) => x.complete).length }); } catch (e) { throw toApi(e); }
+    try { const h = discovery.hosts(await targetsOf(cfg)); res.json({ hosts: h, total: h.length, complete: h.filter((x) => x.complete).length, sourceErrors: errorsOf(cfg) }); } catch (e) { throw toApi(e); }
   }));
 
   // Which registry entries can run for one host (by IP): metric names of its own exporter targets.
   const registry = require('./registry');
   router.get('/prometheus/host-metrics', wrap(async (req, res) => {
     const { cfg } = state();
-    const ip = String(req.query.ip || '');
-    let host;
-    try { host = discovery.hosts(await targetsOf(cfg)).find((h) => h.ip === ip); } catch (e) { throw toApi(e); }
-    if (!host) throw new ApiError(404, 'UNKNOWN_HOST', 'That IP has no windows_exporter or sql_exporter target in Prometheus.');
+    const host = await findHost(cfg, String(req.query.ip || ''), req.query.source ? String(req.query.source) : null);
     const names = { windows_exporter: [], sql_exporter: [] };
     try {
-      for (const t of host.windows) names.windows_exporter.push(...await discovery.targetMetrics(clientOf(cfg), t));
-      for (const t of host.sql) names.sql_exporter.push(...await discovery.targetMetrics(clientOf(cfg), t));
+      for (const t of host.windows) names.windows_exporter.push(...await discovery.targetMetrics(clientOf(cfg, host.source), t));
+      for (const t of host.sql) names.sql_exporter.push(...await discovery.targetMetrics(clientOf(cfg, host.source), t));
     } catch (e) { throw toApi(e); }
     const resolved = registry.resolve(names);
     res.json({ host, metrics: { windows_exporter: names.windows_exporter.length, sql_exporter: names.sql_exporter.length },
@@ -110,11 +148,12 @@ module.exports = function v2Routes({ ApiError, log = () => {} }) {
     const days = Math.min(PERIODS[period], Number(cfg.prometheus.retentionDays) || 14);
     let list;
     try { list = await targetsOf(cfg); } catch (e) { throw toApi(e); }
-    if (!list.some((t) => t.job === job && t.instance === instance)) throw new ApiError(404, 'UNKNOWN_TARGET', 'That job and instance are not reported by Prometheus.');
+    const tgt = list.find((t) => t.job === job && t.instance === instance && (!req.query.source || t.source === String(req.query.source)));
+    if (!tgt) throw new ApiError(404, 'UNKNOWN_TARGET', 'That job and instance are not reported by Prometheus.');
     const end = Math.floor(Date.now() / 1000), start = end - days * 86400;
     let step;
     try { step = seconds(cfg.prometheus.queryStep); } catch (e) { throw toApi(e); }
-    try { res.json({ period, requested: { start, end }, ...(await discovery.coverage(clientOf(cfg), { job, instance }, start, end, step)) }); } catch (e) { throw toApi(e); }
+    try { res.json({ period, requested: { start, end }, ...(await discovery.coverage(clientOf(cfg, tgt.source), { job, instance }, start, end, step)) }); } catch (e) { throw toApi(e); }
   }));
 
   // DEMO assessment (simulated data, analysed with the real stats and scoring code) while Prometheus is unreachable.
@@ -148,23 +187,22 @@ module.exports = function v2Routes({ ApiError, log = () => {} }) {
     const ip = String(b.ip || ''), period = String(b.period || '7d');
     if (!(period in assess.PERIODS)) throw new ApiError(400, 'BAD_INPUT', 'period must be 24h, 3d, 7d or 14d.');
     const { weights } = v2config.loadWeights(cfg);
-    let host;
-    try { host = discovery.hosts(await targetsOf(cfg)).find((h) => h.ip === ip); } catch (e) { throw toApi(e); }
-    if (!host) throw new ApiError(404, 'UNKNOWN_HOST', 'That IP has no windows_exporter or sql_exporter target in Prometheus.');
+    const host = await findHost(cfg, ip, b.source ? String(b.source) : null);
     let v1 = null;
     if (b.v1Id) {
       v1 = history.get(String(b.v1Id));
       if (!v1) throw new ApiError(404, 'NOT_FOUND', 'That V1 health check result was not found.');
       v1 = v1.health || v1;
     }
-    if (running.has(ip)) throw new ApiError(409, 'BUSY', 'An assessment of this server is already running.');
-    running.add(ip);
+    const runKey = `${host.source}|${ip}`;
+    if (running.has(runKey)) throw new ApiError(409, 'BUSY', 'An assessment of this server is already running.');
+    running.add(runKey);
     try {
-      const snap = await assess.run({ client: clientOf(cfg), cfg, weights, host, period, v1 });
+      const snap = await assess.run({ client: clientOf(cfg, host.source), cfg: { ...cfg, prometheus: sourceOf(cfg, host.source) }, weights, host, period, v1 });
       store.save(snap);
       log(`v2 assessment ${snap.id}: ${snap.result.rawScore} ${snap.result.finalGrade && snap.result.finalGrade.grade} in ${snap.durationMs} ms`);
       res.json(snap);
-    } catch (e) { throw toApi(e); } finally { running.delete(ip); }
+    } catch (e) { throw toApi(e); } finally { running.delete(runKey); }
   }));
   router.get('/assessments', wrap(async (req, res) => res.json({ assessments: store.list() })));
   router.get('/assessments/:id', wrap(async (req, res) => {

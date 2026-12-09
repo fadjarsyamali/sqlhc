@@ -34,14 +34,15 @@ function hosts(targetList) {
   for (const t of targetList) {
     if (t.kind !== 'windows_exporter' && t.kind !== 'sql_exporter') continue;
     const ip = String(t.instance).replace(/:\d+$/, '');
-    const h = by.get(ip) || { ip, app: '', dbname: '', ops: '', windows: [], sql: [] };
+    const key = `${t.source || ''}|${ip}`;
+    const h = by.get(key) || { ip, source: t.source || 'default', sourceName: t.sourceName || '', app: '', dbname: '', ops: '', windows: [], sql: [] };
     const p = parseJob(t.job);
     if (!h.app && p && p.app) h.app = p.app;
     if (t.kind === 'sql_exporter' && p && p.app) h.app = p.app; // sql_exporter name describes the database best
     if (!h.dbname && t.labels.dbname) h.dbname = t.labels.dbname;
     if (!h.ops && t.labels.ops) h.ops = t.labels.ops;
     (t.kind === 'windows_exporter' ? h.windows : h.sql).push({ job: t.job, instance: t.instance, up: t.up, stale: t.stale, secondsSinceScrape: t.secondsSinceScrape });
-    by.set(ip, h);
+    by.set(key, h);
   }
   return [...by.values()].map((h) => ({ ...h, complete: h.windows.length > 0 && h.sql.length > 0, allUp: [...h.windows, ...h.sql].every((x) => x.up) }))
     .sort((a, b) => a.app.localeCompare(b.app, 'en', { sensitivity: 'base' }));

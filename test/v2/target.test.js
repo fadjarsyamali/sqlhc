@@ -77,3 +77,46 @@ test('API host-metrics: discovers the names of each exporter target of one host'
     assert.ok(p.calls.some((c) => c.params.query === `count by (__name__) ({job="${S}",instance="10.0.0.7"})`));
   } finally { srv.close(); await p.close(); delete process.env.SQLHC_V2_CONFIG; fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('several Prometheus sources: hosts from every source, tagged, one failing source does not block the others', async () => {
+  const up = (job, ip) => mock.vector([[{ job, instance: ip }, 1]]);
+  const a = await mock.start({ 'POST /api/v1/query': (q) => (q.query === 'up' ? up('10.1.0.1-sql_exporter-AppA', '10.1.0.1') : mock.vector([])) });
+  const b = await mock.start({ 'POST /api/v1/query': (q) => (q.query === 'up' ? up('10.2.0.1-windows_exporter-AppB', '10.2.0.1') : mock.vector([])) });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sqlhc-v2-'));
+  const file = path.join(dir, 'v2.json');
+  fs.writeFileSync(file, JSON.stringify({ prometheusSources: [
+    { id: 'dc', name: 'DC', baseUrl: a.url, retries: 0 },
+    { id: 'drc', name: 'DRC', baseUrl: b.url, retries: 0 },
+    { id: 'odc', name: 'ODC', baseUrl: 'http://127.0.0.1:1', retries: 0, timeoutMs: 500 },
+    { id: 'off', name: 'Off', baseUrl: 'http://127.0.0.1:1', enabled: false },
+  ] }));
+  process.env.SQLHC_V2_CONFIG = file;
+  delete require.cache[require.resolve('../../v2/config')]; delete require.cache[require.resolve('../../v2/routes')];
+  const app = express();
+  app.use('/api/v2', require('../../v2/routes')({ ApiError }));
+  app.use((err, req, res, next) => res.status(err.status || 500).json({ error: { code: err.code } })); // eslint-disable-line no-unused-vars
+  const srv = await new Promise((r) => { const s = http.createServer(app).listen(0, '127.0.0.1', () => r(s)); });
+  try {
+    const base = `http://127.0.0.1:${srv.address().port}/api/v2`;
+    const r = await (await fetch(`${base}/prometheus/hosts`)).json();
+    assert.deepEqual(r.hosts.map((h) => `${h.source}:${h.ip}`).sort(), ['dc:10.1.0.1', 'drc:10.2.0.1']);
+    assert.equal(r.hosts.find((h) => h.source === 'drc').sourceName, 'DRC');
+    assert.deepEqual(r.sourceErrors.map((x) => x.source), ['odc']);
+    const h = await (await fetch(`${base}/health`)).json();
+    assert.deepEqual(h.prometheus.sources.map((x) => x.id), ['dc', 'drc', 'odc', 'off']);
+    assert.ok(!JSON.stringify(h).includes(a.url.split('//')[1]) || h.prometheus.sources[0].url.startsWith('http'));
+  } finally { srv.close(); await a.close(); await b.close(); delete process.env.SQLHC_V2_CONFIG; fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('config: duplicate or invalid source ids are refused', () => {
+  const cfgmod = require('../../v2/config');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sqlhc-v2-'));
+  const f = path.join(dir, 'v2.json');
+  fs.writeFileSync(f, JSON.stringify({ prometheusSources: [{ id: 'dc', baseUrl: 'http://a' }, { id: 'dc', baseUrl: 'http://b' }] }));
+  assert.throws(() => cfgmod.load({}, f), /used twice/);
+  fs.writeFileSync(f, JSON.stringify({ prometheusSources: [{ id: 'd c', baseUrl: 'http://a' }] }));
+  assert.throws(() => cfgmod.load({}, f), /may only use/);
+  fs.writeFileSync(f, JSON.stringify({ prometheus: { enabled: true, baseUrl: 'http://a' } }));
+  assert.deepEqual(cfgmod.load({}, f).sources.map((x) => x.id), ['default']);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

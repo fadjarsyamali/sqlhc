@@ -1,19 +1,25 @@
 {
-  "prometheus": {
-    "enabled": true,
-    "baseUrl": "http://<prometheus-host>:9090",
-    "timeoutMs": 30000,
-    "retentionDays": 14,
-    "queryStep": "60s",
-    "tlsVerify": true,
-    "authType": "none",
-    "username": "",
-    "password": "",
-    "bearerToken": "",
-    "caCertPath": "",
-    "maxConcurrency": 4,
-    "jobs": { "windows": ["<windows_exporter job>"], "sql": ["<sql_exporter job>"] }
-  },
+  "prometheusSources": [
+    {
+      "id": "dc",
+      "name": "Prometheus DC",
+      "enabled": true,
+      "baseUrl": "http://<prometheus-dc>:9090",
+      "authType": "none",
+      "username": "",
+      "password": "",
+      "bearerToken": "",
+      "tlsVerify": true,
+      "caCertPath": "",
+      "timeoutMs": 30000,
+      "retentionDays": 14,
+      "queryStep": "60s",
+      "maxConcurrency": 4
+    },
+    { "id": "drc", "name": "Prometheus DRC", "enabled": true, "baseUrl": "http://<prometheus-drc>:9090", "authType": "none" },
+    { "id": "odc", "name": "Prometheus ODC", "enabled": true, "baseUrl": "http://<prometheus-odc>:9090", "authType": "basic", "username": "<user>", "password": "<password>" },
+    { "id": "cloud", "name": "Prometheus Cloud", "enabled": false, "baseUrl": "https://<prometheus-cloud>", "authType": "bearer", "bearerToken": "<token>", "tlsVerify": true, "caCertPath": "C:/sqlhc/config/ca.pem" }
+  ],
   "timezone": "Asia/Jakarta",
   "businessHours": { "days": [1, 2, 3, 4, 5], "start": "08:00", "end": "17:00" }
 }

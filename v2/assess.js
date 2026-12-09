@@ -173,7 +173,7 @@ async function run({ client, cfg, weights, host, period = '7d', v1 = null, now =
   return {
     id: `${host.ip.replace(/[^0-9.]/g, '')}_${new Date(now).toISOString().replace(/[-:]/g, '').slice(0, 13)}_${crypto.randomBytes(3).toString('hex')}`,
     demo: false, createdAt: new Date(now).toISOString(), durationMs: Date.now() - t0,
-    target: { label: host.app || host.ip, ip: host.ip, dbname: host.dbname, ops: host.ops, mapping: { windows_exporter: host.windows[0] || null, sql_exporter: host.sql[0] || null } },
+    target: { label: host.app || host.ip, ip: host.ip, source: host.source, sourceName: host.sourceName || '', dbname: host.dbname, ops: host.ops, mapping: { windows_exporter: host.windows[0] || null, sql_exporter: host.sql[0] || null } },
     period: { id: period, days, start, end, step, timezone: cfg.timezone },
     sources: { ...sources, prometheus: { status: 'connected', url: client.options.baseUrl },
       sqlConnection: v1 ? { status: 'v1-result', checkedAt: v1.generatedAt, server: v1.serverName || v1.host, checks: (v1.checks || []).length } : { status: 'none' } },

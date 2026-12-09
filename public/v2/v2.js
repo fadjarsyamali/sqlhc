@@ -32,15 +32,16 @@
   function fillHosts() {
     const q = $('#hostq').value.trim().toLowerCase();
     const sel = $('#target'), cur = sel.value;
-    const list = hosts.filter((h) => !q || `${h.app} ${h.ip} ${h.dbname} ${h.ops}`.toLowerCase().includes(q));
-    sel.innerHTML = list.map((h) => `<option value="${esc(h.ip)}">${esc(h.app || h.ip)} · ${esc(h.ip)}${h.dbname ? ` · ${esc(h.dbname)}` : ''}${h.complete ? '' : ' · windows only'}${h.allUp ? '' : ' · TARGET DOWN'}</option>`).join('');
-    if (list.some((h) => h.ip === cur)) sel.value = cur;
+    const list = hosts.filter((h) => !q || `${h.app} ${h.ip} ${h.dbname} ${h.ops} ${h.sourceName}`.toLowerCase().includes(q));
+    const multi = new Set(hosts.map((h) => h.source)).size > 1;
+    sel.innerHTML = list.map((h) => `<option value="${esc(h.source)}|${esc(h.ip)}">${multi ? `[${esc(h.sourceName || h.source)}] ` : ''}${esc(h.app || h.ip)} · ${esc(h.ip)}${h.dbname ? ` · ${esc(h.dbname)}` : ''}${h.complete ? '' : ' · windows only'}${h.allUp ? '' : ' · TARGET DOWN'}</option>`).join('');
+    if (list.some((h) => `${h.source}|${h.ip}` === cur)) sel.value = cur;
   }
   async function hostChanged() {
-    const h = hosts.find((x) => x.ip === $('#target').value);
+    const h = hosts.find((x) => `${x.source}|${x.ip}` === $('#target').value);
     if (!h) return;
     const t = (l, k) => (l[0] ? `${k}: job="${esc(l[0].job)}" ${l[0].up ? 'UP' : 'DOWN'}` : `${k}: none`);
-    $('#map').innerHTML = `${t(h.windows, 'windows_exporter')}<br>${t(h.sql, 'sql_exporter')}${h.ops ? `<br>ops: ${esc(h.ops)}` : ''}`;
+    $('#map').innerHTML = `Prometheus: ${esc(h.sourceName || h.source)}<br>${t(h.windows, 'windows_exporter')}<br>${t(h.sql, 'sql_exporter')}${h.ops ? `<br>ops: ${esc(h.ops)}` : ''}`;
     try {
       const r = await api(`/api/v2/v1-results?ip=${encodeURIComponent(h.ip)}`);
       $('#v1').innerHTML = '<option value="">None (Prometheus history only)</option>' + r.results.map((x) => `<option value="${esc(x.id)}"${x.match ? '' : ' class="other"'}>${x.match ? '✓ ' : ''}${esc(x.label || '')} ${esc(x.name)} (${esc(x.address)}) · ${new Date(x.generatedAt).toLocaleString('en-GB')} · score ${x.score}</option>`).join('');
@@ -53,8 +54,10 @@
     loadPast();
     try {
       const st = await api('/api/v2/prometheus/status');
-      $('#runinfo').textContent = `Prometheus ${st.version || ''} ${st.ready ? 'ready' : 'NOT ready'} (${st.latencyMs} ms)`;
-      hosts = (await api('/api/v2/prometheus/hosts')).hosts;
+      $('#runinfo').textContent = (st.sources || []).map((x) => `${x.name}: ${x.ready ? `ready ${x.version || ''}` : `NOT reachable${x.error ? ` (${x.error})` : ''}`}`).join(' · ');
+      const hr = await api('/api/v2/prometheus/hosts');
+      hosts = hr.hosts;
+      if (hr.sourceErrors && hr.sourceErrors.length) showErr(`Some Prometheus sources failed: ${hr.sourceErrors.map((x) => `${x.name}: ${x.error}`).join('; ')}`);
       fillHosts();
       $('#runinfo').textContent += `, ${hosts.length} SQL Server hosts`;
     } catch (e) {
@@ -73,12 +76,12 @@
   }
 
   async function runReal() {
-    const ip = $('#target').value;
+    const [source, ip] = ($('#target').value || '').split('|');
     if (!ip) { showErr('Choose a target server first.'); return; }
     const btn = $('#run'); btn.disabled = true; btn.textContent = 'Running… (about 15-60 s)';
     showErr(''); setSteps(5);
     try {
-      show(await api('/api/v2/assessments', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ip, period, v1Id: $('#v1').value || null }) }));
+      show(await api('/api/v2/assessments', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ip, source, period, v1Id: $('#v1').value || null }) }));
       loadPast();
     } catch (e) { showErr(`Assessment failed: ${e.message}`); setSteps(4); } finally { btn.disabled = false; btn.textContent = 'Run assessment'; }
   }
@@ -102,7 +105,7 @@
     const [wc, wt] = exp(s.windows_exporter), [sc, stx] = exp(s.sql_exporter);
     $('#sources').innerHTML = `<div class="srcs">
       ${src(sqlc.status === 'none' ? 'warn' : 'up', 'SQL Server checks', sqlText)}
-      ${src(d.demo ? 'demo' : 'up', 'Prometheus', d.demo ? 'simulated data' : `connected ${esc(s.prometheus.url || '')}`)}
+      ${src(d.demo ? 'demo' : 'up', 'Prometheus', d.demo ? 'simulated data' : `${esc(d.target.sourceName || '')} ${esc(s.prometheus.url || '')}`)}
       ${src(wc, 'windows_exporter', wt)}
       ${src(sc, 'sql_exporter', stx)}
     </div>`;

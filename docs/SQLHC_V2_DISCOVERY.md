@@ -145,3 +145,7 @@ Not built yet: metric registry (needs the real metric names), target mapping scr
 - Counter or gauge (`mssql_deadlocks`, `mssql_batch_requests`) is decided from the samples (`looksLikeCounter`), not assumed. `mssql_uptime` unit is still unknown, so uptime uses windows_exporter.
 - Memory and page file fall back to `mssql_os_memory` / `mssql_os_page_file` when a host has no windows_exporter.
 - `count_databases_not_online` gives a warning only (offline or restoring databases can be intentional).
+
+## Several Prometheus servers (2026-12-09)
+
+Each Prometheus watches different servers. `config/v2.json` takes `prometheusSources` (array of `{ id, name, enabled, baseUrl, authType, username, password, bearerToken, tlsVerify, caCertPath, timeoutMs, retentionDays, queryStep, maxConcurrency }`); the old single `prometheus` block still works as source `default`. Discovery merges the targets of every enabled source and tags each host with its source; an unreachable source is reported (`sourceErrors`) and the others keep working. Assessments query only the source that watches the chosen host; the snapshot records the source. Example: `config/v2.example.json`.

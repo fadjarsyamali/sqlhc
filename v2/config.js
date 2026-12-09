@@ -46,6 +46,25 @@ function load(env = process.env, file = FILE) {
   cfg.prometheus.jobs = { ...DEFAULTS.prometheus.jobs, ...((f.prometheus && f.prometheus.jobs) || {}) };
   for (const [k, [key, conv]] of Object.entries(ENV)) if (env[k] !== undefined && env[k] !== '') cfg.prometheus[key] = conv(env[k]);
   if (!['none', 'basic', 'bearer'].includes(cfg.prometheus.authType)) throw new Error(`PROMETHEUS_AUTH_TYPE must be none, basic or bearer (got "${cfg.prometheus.authType}").`);
+  // Several Prometheus servers, each watching different servers: "prometheusSources": [ { id, name, baseUrl, ... } ].
+  // Without it the single "prometheus" block is source "default".
+  if (Array.isArray(f.prometheusSources) && f.prometheusSources.length) {
+    const ids = new Set();
+    cfg.sources = f.prometheusSources.map((x, i) => {
+      const src = { ...DEFAULTS.prometheus, enabled: true, ...x, jobs: { ...DEFAULTS.prometheus.jobs, ...(x.jobs || {}) } };
+      src.id = String(x.id || `p${i + 1}`);
+      src.name = String(x.name || src.id);
+      if (!/^[A-Za-z0-9_-]{1,32}$/.test(src.id)) throw new Error(`prometheusSources[${i}].id "${src.id}" may only use letters, digits, - and _ (max 32).`);
+      if (ids.has(src.id)) throw new Error(`prometheusSources id "${src.id}" is used twice.`);
+      ids.add(src.id);
+      if (!['none', 'basic', 'bearer'].includes(src.authType)) throw new Error(`${src.name}: authType must be none, basic or bearer.`);
+      return src;
+    });
+    cfg.prometheus = cfg.sources.find((x) => x.enabled) || cfg.sources[0];
+  } else {
+    cfg.sources = [{ ...cfg.prometheus, id: 'default', name: cfg.prometheus.name || 'Prometheus' }];
+    cfg.prometheus = cfg.sources[0];
+  }
   return cfg;
 }
 
@@ -54,8 +73,10 @@ function publicView(cfg) {
   const p = cfg.prometheus;
   let host = '';
   try { host = p.baseUrl ? new URL(p.baseUrl).origin : ''; } catch { host = '(invalid URL)'; }
+  const origin = (u) => { try { return u ? new URL(u).origin : ''; } catch { return '(invalid URL)'; } };
   return { enabled: !!p.enabled, url: host, authType: p.authType, tlsVerify: !!p.tlsVerify, timeoutMs: p.timeoutMs, retentionDays: p.retentionDays,
-    queryStep: p.queryStep, maxConcurrency: p.maxConcurrency, jobs: p.jobs, timezone: cfg.timezone, businessHours: cfg.businessHours };
+    queryStep: p.queryStep, maxConcurrency: p.maxConcurrency, jobs: p.jobs, timezone: cfg.timezone, businessHours: cfg.businessHours,
+    sources: (cfg.sources || []).map((x) => ({ id: x.id, name: x.name, enabled: !!x.enabled, url: origin(x.baseUrl), authType: x.authType, retentionDays: x.retentionDays })) };
 }
 
 // Weight definitions: every category's parameter weights and the category weights must total exactly 100.
