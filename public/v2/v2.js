@@ -88,7 +88,26 @@
   async function runDemo() {
     try { show(await api(`/api/v2/demo/assessment?period=${period}`)); } catch (e) { showErr(e.message); }
   }
-  function show(d) { data = d; openCat = null; $('#demoBar').hidden = !d.demo; $('#resultArea').hidden = false; render(); setSteps(6); $('#overview').scrollIntoView({ behavior: 'smooth' }); }
+  async function loadTargets() {
+    try {
+      const t = (await api('/api/v2/confluence/targets')).targets || [];
+      $('#cfTargets').innerHTML = t.length ? t.map((x, i) => `<label><input type="checkbox" class="cft" value="${esc(x.name)}" ${x.default || (i === 0 && !t.some((y) => y.default)) ? 'checked' : ''}> ${esc(x.name)} (${esc(x.spaceKey)})</label>`).join(' ')
+        : 'No Confluence target configured (config/confluence.json).';
+      $('#publish').disabled = !t.length;
+    } catch (e) { $('#cfTargets').textContent = e.message; $('#publish').disabled = true; }
+  }
+  loadTargets();
+  $('#publish').addEventListener('click', async () => {
+    if (!data || data.demo) { $('#publishInfo').textContent = 'Demo data is not published.'; return; }
+    const targets = [...document.querySelectorAll('.cft:checked')].map((x) => x.value);
+    if (!targets.length) { $('#publishInfo').textContent = 'Choose a Confluence target.'; return; }
+    const btn = $('#publish'); btn.disabled = true; btn.textContent = 'Publishing...'; $('#publishInfo').textContent = '';
+    try {
+      const r = await api(`/api/v2/assessments/${encodeURIComponent(data.id)}/confluence`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ targets }) });
+      $('#publishInfo').innerHTML = r.results.map((x) => (x.ok ? `${esc(x.target)}: published <a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a>` : `${esc(x.target)}: FAILED, ${esc(x.error)}`)).join('<br>');
+    } catch (e) { $('#publishInfo').textContent = `Publish failed: ${e.message}`; } finally { btn.disabled = false; btn.textContent = 'Publish to Confluence'; }
+  });
+  function show(d) { $('#publishInfo').textContent = ''; $('#publish').hidden = !!d.demo; data = d; openCat = null; $('#demoBar').hidden = !d.demo; $('#resultArea').hidden = false; render(); setSteps(6); $('#overview').scrollIntoView({ behavior: 'smooth' }); }
   function setSteps(cur) { document.querySelectorAll('#steps li').forEach((li, i) => { if (li.classList.contains('off')) return; li.className = i + 1 < cur ? 'done' : i + 1 === cur ? 'cur' : ''; }); }
 
   function render() {

@@ -249,6 +249,41 @@ module.exports = function v2Routes({ ApiError, log = () => {} }) {
     res.json(s);
   }));
 
+  // Publish one saved assessment to Confluence (targets from config/confluence.json, as V1). Each target is
+  // published on its own; success only when Confluence returns the page.
+  router.post('/assessments/:id/confluence', wrap(async (req, res) => {
+    const snap = store.get(req.params.id);
+    if (!snap) throw new ApiError(404, 'NOT_FOUND', 'Assessment not found.');
+    if (snap.demo) throw new ApiError(400, 'BAD_INPUT', 'Demo data is not published to Confluence.');
+    const confluence = require('../lib/confluence');
+    const v2conf = require('./confluence');
+    const all = confluence.listTargets();
+    if (!all.length) throw new ApiError(400, 'CONFLUENCE_NOT_CONFIGURED', 'No Confluence target in config/confluence.json.');
+    const known = new Map(all.map((t) => [t.name.toLowerCase(), t.name]));
+    const asked = Array.isArray((req.body || {}).targets) ? req.body.targets.map((n) => String(n).trim()).filter(Boolean) : [];
+    const bad = asked.filter((n) => !known.has(n.toLowerCase()));
+    if (bad.length) throw new ApiError(400, 'CONFLUENCE_TARGET', `Unknown Confluence target: ${bad.join(', ')}.`);
+    const targets = asked.length ? [...new Set(asked.map((n) => known.get(n.toLowerCase())))] : [(all.find((t) => t.default) || all[0]).name];
+    const html = v2conf.buildV2Storage(snap);
+    const results = [];
+    for (const name of targets) {
+      try {
+        const page = await confluence.withTarget(name, () => confluence.publish({ title: v2conf.titleOf(snap), html }));
+        if (!page || !page.id) throw new Error('Confluence did not confirm the page.');
+        log(`v2 confluence [${name}] ${snap.id}: page ${page.id}`);
+        results.push({ target: name, ok: true, id: page.id, title: page.title, url: page.url, updated: page.updated });
+      } catch (e) {
+        log(`v2 confluence [${name}] ${snap.id} failed: ${e.message}`);
+        results.push({ target: name, ok: false, error: confluence.explain(e) });
+      }
+    }
+    if (!results.some((x) => x.ok)) throw new ApiError(502, 'CONFLUENCE_FAILED', results.map((x) => `${x.target}: ${x.error}`).join(' | '), { results });
+    res.json({ ok: true, results });
+  }));
+  router.get('/confluence/targets', wrap(async (req, res) => {
+    res.json({ targets: require('../lib/confluence').listTargets().map(({ name, type, host, spaceKey, default: def }) => ({ name, type, host, spaceKey, default: def })) });
+  }));
+
   log('v2 routes mounted at /api/v2');
   return router;
 };
