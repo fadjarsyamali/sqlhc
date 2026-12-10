@@ -29,7 +29,7 @@ const V1_MAP = {
   'cpu@Performance': [['os', 'cpu']], 'memory@Performance': [['performance', 'memory_pressure']], waits: [['performance', 'waits']],
   topq_cpu: [['performance', 'cpu_queries']], topq_lreads: [['performance', 'logical_reads']], topq_preads: [['performance', 'physical_reads']],
   topq_elapsed: [['performance', 'query_duration']], qs_status: [['performance', 'query_store']], qs_regress: [['performance', 'plan_analysis']],
-  blocking: [['performance', 'blocking']], longtran: [['performance', 'expensive_queries']],
+  cxpacket: [['performance', 'parallelism']], blocking: [['performance', 'blocking']], longtran: [['performance', 'expensive_queries']],
   agent: [['agent', 'failed_jobs'], ['instance', 'agent_service']], clients: [['performance', 'connections']],
 };
 const V1_STATUS = { ok: 'PASS', warn: 'WARNING', crit: 'CRITICAL', info: 'NOT_APPLICABLE', error: 'COLLECTION_ERROR' };
